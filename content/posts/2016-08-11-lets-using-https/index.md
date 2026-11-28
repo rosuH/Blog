@@ -31,7 +31,7 @@ description: "本文主要讲述我对 HTTPS 的了解的一些过程，包括�
   - 当用户访问你的网站时，你的服务器会先向用户（的浏览器）发送你的证书以及公钥
   - 你用户的浏览器根据保存在浏览器中的**根受信任的颁发者列表**查询你网站的可信任信息并验证
     请看下图：
-    ![201012272252173749.png](https://ooo.0o0.ooo/2016/08/12/57ad97cd8ebeb.png)
+    ![证书申请、颁发与浏览器验证的流程图](https://ooo.0o0.ooo/2016/08/12/57ad97cd8ebeb.png)
     *图片来自[浅谈https\ssl\数字证书](http://www.cnblogs.com/P_Chou/archive/2010/12/27/https-ssl-certification.html)*
 
 2. 通信过程（SSL加密过程）//*假设用户为A，你的网站B*
@@ -104,10 +104,10 @@ DV和OV型证书在用户查看证书的详情是，OV型证书会在证书的Su
 1. **把域名托管在[CloudFlare](https://www.cloudflare.com/)**
 
 2. **进入『Crypto』**
-   ![sp160812_183102.png](https://ooo.0o0.ooo/2016/08/12/57ada5ca32ea1.png)
+   ![Cloudflare 控制台顶部的 Crypto 入口](https://ooo.0o0.ooo/2016/08/12/57ada5ca32ea1.png)
 
 3. **把『ssl』选项设为『FULL』或者『FULL(strict)』**
-   ![sp160812_183327.png](https://ooo.0o0.ooo/2016/08/12/57ada622f17d8.png)
+   ![SSL 选项设为 Full (strict)](https://ooo.0o0.ooo/2016/08/12/57ada622f17d8.png)
    **注意：**在这里解释一下三个选项的意思
 
    - Flexible
@@ -126,28 +126,28 @@ DV和OV型证书在用户查看证书的详情是，OV型证书会在证书的Su
 
    无论你选择了是『Full』或是『FULL(strict)』
    如果你在添加域名(add site)的时候，选择了他的CDN加速服务比如下图：
-   ![sp160813_110954.png](https://ooo.0o0.ooo/2016/08/12/57ae8fc07bc52.png)
+   ![DNS 记录开启了橙色云朵（CDN 代理）](https://ooo.0o0.ooo/2016/08/12/57ae8fc07bc52.png)
    此时你在浏览器的证书详情里，显示的会是他的CND的域名。你是看不到你的域名的：
-   ![sp160812_100948.png](https://ooo.0o0.ooo/2016/08/12/57ae90cb70a57.png)
+   ![证书详情中显示的是 Cloudflare 的域名](https://ooo.0o0.ooo/2016/08/12/57ae90cb70a57.png)
    而且此时，你去[SSL评分](https://www.ssllabs.com/ssltest/index.html)的时候，也只会显示此CND的评分:
-   ![sp160812_102305.png](https://ooo.0o0.ooo/2016/08/12/57ae9125e3c94.png)
+   ![SSL Labs 评分结果：四个 CDN 节点均为 A+](https://ooo.0o0.ooo/2016/08/12/57ae9125e3c94.png)
    ​
 
 4. 选择『Create Certificate』
 
 **如果你选择的是 CF 的证书（如下图），是一种 CF 自己发行的 TLS 证书，安全系数并不高**。最好自己购买上面说的那些。
 
-![sp160813_112021.png](https://ooo.0o0.ooo/2016/08/12/57ae922467cb0.png)
+![Cloudflare 源站证书的创建按钮](https://ooo.0o0.ooo/2016/08/12/57ae922467cb0.png)
 
 5. 选择『ECDSA』算法，并且选择你的服务器类型。这里我选了Nginx。
 
-![sp160813_112245.png](https://ooo.0o0.ooo/2016/08/12/57ae930ae7d4e.png)
-![sp160813_112344.png](https://ooo.0o0.ooo/2016/08/12/57ae930adf76e.png)
+![私钥类型选择 ECDSA](https://ooo.0o0.ooo/2016/08/12/57ae930ae7d4e.png)
+![服务器类型选择 NGINX](https://ooo.0o0.ooo/2016/08/12/57ae930adf76e.png)
 
 那个证书期限默认就行，你也可以自己定义一个日期。无所谓。
 接着你会得到一个根证书(Original Certificate)和一个私钥(Private Key)。文件格式选择PEM即可：
 
-![sp160813_115249.png](https://ooo.0o0.ooo/2016/08/12/57ae9a461c1f8.png)
+![密钥格式选择 PEM（默认）](https://ooo.0o0.ooo/2016/08/12/57ae9a461c1f8.png)
 复制里面的字符，保存到名字相对应的pem文件中，或者直接下载也行。
 然后上传文件到你的nginx服务器
 接着进行：
@@ -273,10 +273,10 @@ yum install cronie
     - 可以开启CDN
     - SSL选项不能选择『Flexible』，此时无论如何你都无法使用HTTPS访问你的网站，会造成301重定向循环
     - 最好开启HSTS，如果你的DNS修改了，那就自行在nginx配置中加入
-      ![sp160813_150841.png](https://ooo.0o0.ooo/2016/08/13/57aec7ac392cf.png)
+      ![Cloudflare 中已开启的 HSTS 设置](https://ooo.0o0.ooo/2016/08/13/57aec7ac392cf.png)
       HSTS指的是，只要该用户曾经使用过HTTPS链接你的网站，那么以后就会一直使用HTTPS链接。如果你证书过期了...就不能连上了。
       **注意：**在Cloudflare的『OverView』选项中：
-      ![sp160813_151241.png](https://ooo.0o0.ooo/2016/08/13/57aec8c6b3b78.png)
+      ![Cloudflare 概览页的 Pause 按钮](https://ooo.0o0.ooo/2016/08/13/57aec8c6b3b78.png)
       如果你不需要Cloudflare的其他功能，只想让他实现一个DNS的功能，那就选择『Pause』，该选项会停止他的其他服务。
 
 现在，大致可以了。你可以先去评分，然后完善你的配置。

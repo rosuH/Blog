@@ -16,20 +16,25 @@
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "^7.2.2",
-    "@astrojs/mdx": "^7.0.5",
+    "@astrojs/markdown-remark": "^7.3.10",
     "@astrojs/rss": "^4.0.19",
-    "astro": "^7.2.2",
+    "astro": "^7.4.13",
     "heic-convert": "^2.1.0",
     "rehype-katex": "^7.0.0",
     "remark-math": "^6.0.0",
-    "sharp": "^0.35.3"
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "^5.8.0"
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   },
   "overrides": {
-    "fast-xml-parser": "5.11.0"
+    "katex": "0.19.1"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "allowScripts": {
+    "fsevents": false
   }
 }

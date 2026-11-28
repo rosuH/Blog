@@ -47,17 +47,17 @@ categories:
 
 第一步里，我们解压了 NW.js 的压缩包，现在我们进入该目录。然后着手开始我们的工作。
 
-![pic1](https://img.ioioi.top/wiki/explorer_2018-03-08_15-43-42.png)
+![资源管理器中解压后的 NW.js 目录](https://img.ioioi.top/wiki/explorer_2018-03-08_15-43-42.png)
 
 ## 2.1 创建一个项目文件夹
 
 在当前目录下创建一个文件夹并**进入**。文件夹命名随意，比如我命名为`memobird`。
 
-![pic2](https://img.ioioi.top/wiki/explorer_2018-03-08_15-45-08.png)
+![新建的 memobird 项目文件夹](https://img.ioioi.top/wiki/explorer_2018-03-08_15-45-08.png)
 
 接着我们在当前目录下，创建两个文件：`index.html`和`package.json`。
 
-![pic3](https://img.ioioi.top/wiki/explorer_2018-03-08_15-47-37.png)
+![新建的 index.html 与 package.json](https://img.ioioi.top/wiki/explorer_2018-03-08_15-47-37.png)
 
 - `index.html`
   - 打包后程序的入口文件，你可以在这个文件里设置一个跳转链接到目标网站
@@ -112,17 +112,17 @@ categories:
 
 这两个文件编辑好之后，将这两个文件打包为一个`.zip`格式的压缩包，并压缩包后缀改为`.nw`。
 
-![pic](https://img.ioioi.top/wiki/Snipaste_2018-03-08_15-57-35.png)
+![用 7-Zip 压缩这两个文件](https://img.ioioi.top/wiki/Snipaste_2018-03-08_15-57-35.png)
 
 *图示为使用 7-zip 压缩软件，你可以使用任何能达到同样效果的压缩软件*。
 
-![pic](https://img.ioioi.top/wiki/Snipaste_2018-03-08_15-59-19.png)
+![压缩得到 zip 格式的压缩包](https://img.ioioi.top/wiki/Snipaste_2018-03-08_15-59-19.png)
 
-![pic](https://img.ioioi.top/wiki/Snipaste_2018-03-08_15-59-30.png)
+![把压缩包后缀改为 .nw](https://img.ioioi.top/wiki/Snipaste_2018-03-08_15-59-30.png)
 
 接着，把`.nw`后缀的文件，复制到上一目录，也即是我们工作的根目录。
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-03-00.png)
+![把 .nw 文件复制到工作根目录](https://img.ioioi.top/wiki/2018-03-08_16-03-00.png)
 
 ## 2.2 修改图标
 
@@ -130,17 +130,17 @@ categories:
 
 打开[IconWorkshop](http://www.iconworkshop.cn/)软件，不需要选择创建`icon`，而是打开一张你选好的图片会比较快。当然，你也可以自己从零开始创建一个`icon`。
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-13-21.png)
+![在 IconWorkshop 中打开选好的图片](https://img.ioioi.top/wiki/2018-03-08_16-13-21.png)
 
 在图片窗口左上角，找到创建`icon`的功能按钮。
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-14-45.png)
+![IconWorkshop 左上角的创建图标按钮](https://img.ioioi.top/wiki/2018-03-08_16-14-45.png)
 
 在弹出的对话框中，你可以自定义图标的信息。如果没什么要求直接确定即可。
 
 点击确定之后，它会回到刚刚的图标窗口，这时候需要保存一下。
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-16-41.png)
+![保存制作好的图标](https://img.ioioi.top/wiki/2018-03-08_16-16-41.png)
 
 这样我们的图标就制作完成了。
 
@@ -150,12 +150,12 @@ categories:
 - 直接将 `nw.exe`拖入程序窗口
 - 在左侧目录中找到`Icon Group`目录，并在子文件中找到默认图标
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-18-52.png)
+![Resource Hacker 里 nw.exe 的默认图标](https://img.ioioi.top/wiki/2018-03-08_16-18-52.png)
 
 - 接着右击该图标，选择 replace icon
   - 然后选择刚刚我们做的图标并替换即可
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-20-13.png)
+![右键选择 Replace Icon 替换图标](https://img.ioioi.top/wiki/2018-03-08_16-20-13.png)
 
 最后保存更改并退出。
 
@@ -169,7 +169,7 @@ categories:
 copy /b nw.exe+memobird.nw mimobird.exe
 ```
 
-![pic](https://img.ioioi.top/wiki/2018-03-08_16-25-06.png)
+![在 cmd 中用 copy /b 合并生成 exe](https://img.ioioi.top/wiki/2018-03-08_16-25-06.png)
 
 - `memobird.nw`是我们创建并复制过来的
 - `memobird.exe`  将要是打包后并生成的文件的名字
@@ -189,13 +189,13 @@ copy /b nw.exe+memobird.nw mimobird.exe
 
 接着打开我们的工作目录，把所有文件都拖进下面的空白中：
 
-![pic4](https://img.ioioi.top/wiki/2018-03-08_16-31-06.png)
+![把工作目录的文件拖进 Enigma Virtual Box](https://img.ioioi.top/wiki/2018-03-08_16-31-06.png)
 
 其中：`memobird.exe, memobird.nw`都是不需要的，你可以自己删掉。
 
 然后点击“执行封包”按钮开始封包。
 
-![pic5](https://img.ioioi.top/wiki/2018-03-08_16-32-40.png)
+![Enigma Virtual Box 执行封包](https://img.ioioi.top/wiki/2018-03-08_16-32-40.png)
 
 等待封包完成即可。
 
@@ -203,7 +203,7 @@ copy /b nw.exe+memobird.nw mimobird.exe
 
 实际上类似于浏览器的模式。
 
-![pic6](https://img.ioioi.top/wiki/2018-03-08_16-37-34.png)
+![打包完成的桌面程序运行效果](https://img.ioioi.top/wiki/2018-03-08_16-37-34.png)
 
 -----
 

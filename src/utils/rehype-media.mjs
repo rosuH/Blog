@@ -7,14 +7,42 @@ function h(tag, props = {}, children = []) {
 }
 function text(value) { return { type: 'text', value }; }
 
-function captionNode(alt) {
-  if (typeof alt !== 'string' || alt.trim() === '') return null;
-  return h('figcaption', {}, [text(alt.trim())]);
+// The alt doubles as the visible caption only when it reads like one.
+// Placeholder and filename-like alts (pic, IMG_0001.png, sample-heic) stay on
+// the <img> but are not printed under the image.
+const PLACEHOLDER_ALT = /^(pic\d*|img|image|photo|screenshot|截图|图片?)$/i;
+const FILENAME_ALT = /\.(png|jpe?g|gif|webp|heic|mov)$/i;
+const BARE_TOKEN_ALT = /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/;
+
+function captionText(alt) {
+  const caption = typeof alt === 'string' ? alt.trim() : '';
+  if (!caption || PLACEHOLDER_ALT.test(caption) || FILENAME_ALT.test(caption) || BARE_TOKEN_ALT.test(caption)) {
+    return '';
+  }
+  return caption;
 }
 
-function figureNode(children, alt, className = 'media-figure', props = {}) {
-  const caption = captionNode(alt);
-  return h('figure', { class: className, ...props }, caption ? [...children, caption] : children);
+// figcaption is always the figure's last child, below the media. It is
+// aria-hidden because the same words already reach assistive tech (img alt, or
+// the zoom button's label), so they are not read twice.
+function figureNode(children, caption, className, props = {}) {
+  const content = caption
+    ? [...children, h('figcaption', { 'aria-hidden': 'true' }, [text(caption)])]
+    : children;
+  return h('figure', { class: className, ...props }, content);
+}
+
+// Standalone images open the lightbox through a real <button>, so keyboard and
+// AT users can reach it. A button's children are presentational (the inner img
+// alt is not announced), so the caption joins the button's label.
+function zoomFigure(media, alt, className = 'media-figure') {
+  const caption = captionText(alt);
+  const button = h('button', {
+    type: 'button',
+    class: 'media-zoom',
+    'aria-label': caption ? `查看大图：${caption}` : '查看大图',
+  }, [media]);
+  return figureNode([button], caption, className);
 }
 
 function pictureNode({ key, alt, width, height, products, loading = 'lazy' }) {
@@ -80,7 +108,8 @@ function livePhotoNode({ stillKey, videoKey, alt, width, height, products, loadi
     style: `aspect-ratio: ${width} / ${height};`,
   }, [picture, video, badge]);
   const orientationClass = height > width ? ' media-figure--portrait' : ' media-figure--landscape';
-  return figureNode([frame], alt, `livephoto media-figure media-figure--livephoto${orientationClass}`, {
+  // No zoom button: the LIVE badge is this figure's control.
+  return figureNode([frame], captionText(alt), `livephoto media-figure media-figure--livephoto${orientationClass}`, {
     'data-livephoto': '',
     'data-state': 'idle',
   });
@@ -178,7 +207,7 @@ export default function rehypeMedia() {
           props.style = existing ? `${existing}; ${extra}` : extra;
         }
         if (parent?.tagName === 'a') return;
-        const figure = figureNode([node], props.alt);
+        const figure = zoomFigure(node, props.alt);
         replaceStandaloneParagraph(parent, index, grandparent, parentIndex, figure);
         return;
       }
@@ -211,7 +240,7 @@ export default function rehypeMedia() {
         : 'media-figure media-figure--generated';
       const figure = payload.kind === 'livephoto'
         ? livePhotoNode({ ...payload, loading })
-        : figureNode([picture], payload.alt, figureClass);
+        : zoomFigure(picture, payload.alt, figureClass);
       if (replaceStandaloneParagraph(parent, index, grandparent, parentIndex, figure)) return;
       parent.children[index] = picture;
     });

@@ -1,429 +1,919 @@
 ---
-// Photo Bayer dither: top-left cloud + bottom-right palm/sea.
-// WebP frames + ring-buffered ImageBitmaps; rAF only while tab is visible.
+// Stippled ASCII shoreline in the page margins, set on one canvas.
+// Sky: clouds cut from the 1-bit dither cloud (/dither/cloud.webp) — the whole cloud, its
+// tower, lumps and wisps, scaled, flipped and feathered — drifting across at their own depths,
+// plus stars and a moon at night. They pass behind the palm.
+// Ground: the palm, sea and beach from one dither frame (/dither/tree.webp), set in motion in
+// code — the palm leans and its fronds flutter, swells roll, the swash runs up the beach — as an
+// 8 s loop baked once per layout.
+// Everything is set the same way: dots → coverage in a 2×4 grid per character cell → the dot
+// glyph whose ink falls in the same places. A mask keeps it out of the band that holds the words;
+// below the footer's last line the band opens, so at the end of the page the beach runs the
+// full width. Articles: the sky only — the TOC owns the right margin.
+// Motion runs for as long as the tab is visible (the author's choice; see DESIGN.md on
+// WCAG 2.2.2); reduced motion draws one still frame.
 interface Props {
   article?: boolean;
 }
 
 const { article = false } = Astro.props;
-const FRAME_COUNT = 36;
+// Each page kind protects only where its text actually sits (see the band rules below).
+const path = Astro.url.pathname.replace(/\/+$/, '');
+const kind = article ? 'article' : path === '' ? 'home' : path === '/archive' ? 'archive' : 'page';
 const FPS = 12;
-const RING = 2;
-const CLOUD_W = 720;
-const CLOUD_H = 573;
-const TREE_W = 1920;
-const TREE_H = 670;
 ---
 
-<div
-  id="dither-scene"
-  data-page-kind={article ? 'article' : 'home'}
-  data-frame-count={FRAME_COUNT}
-  data-fps={FPS}
-  data-ring={RING}
-  aria-hidden="true"
-  role="presentation"
->
-  <!--
-    Night lighting (dark only):
-      1. full moon disc (brightest lamp) behind cloud
-      2. cloud/tree dither
-      3. moonlight wash — radiates from moon centre only
-  -->
-  <div class="dither-moon">
-    <span class="dither-moon__body"></span>
-  </div>
-  <canvas
-    id="dither-cloud"
-    class="dither-cloud"
-    width={CLOUD_W}
-    height={CLOUD_H}
-  ></canvas>
-  <canvas
-    id="dither-tree"
-    class="dither-tree"
-    width={TREE_W}
-    height={TREE_H}
-  ></canvas>
-  <!--
-    One light field only: everything radiates from the moon centre.
-    Sea/sand get residual intensity because they sit farther from that origin —
-    never a second lamp in the bottom-right.
-  -->
-  <div class="dither-moonlight" aria-hidden="true"></div>
+<div id="dither-scene" data-page-kind={kind} data-fps={FPS} aria-hidden="true" role="presentation">
+  <canvas id="dither-ascii" class="dither-ascii"></canvas>
+  <i class="dither-band"></i>
 </div>
 
 <style>
   #dither-scene {
+    /*
+      Sized to the large viewport (100vh), not inset: 0, so a mobile toolbar sliding in and
+      out does not change its box and make the script set every frame again.
+    */
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100vh;
     z-index: 1;
     pointer-events: none;
     overflow: hidden;
-    /* Disc top-left; light uses the geometric centre of the disc */
-    --moon-x: clamp(4vw, 12vw, 8.5rem);
-    --moon-y: max(1vh, 2.5vh);
-    --moon-size: clamp(6.5rem, 14vw, 9.5rem);
-    --moon-cx: calc(var(--moon-x) + var(--moon-size) * 0.5);
-    --moon-cy: calc(var(--moon-y) + var(--moon-size) * 0.5);
-  }
+    /* The canvas sets its marks in the site's mono face, read from here. */
+    font-family: var(--font-mono);
 
-  /* --- Moon disc (behind cloud): soft, low-contrast --- */
-  .dither-moon {
-    position: absolute;
-    top: var(--moon-y);
-    left: var(--moon-x);
-    width: var(--moon-size);
-    height: var(--moon-size);
-    z-index: 0;
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      opacity 0.55s var(--ease-quiet, cubic-bezier(0.34, 0, 0.18, 1)),
-      visibility 0.55s;
-  }
-
-  :global(html.dark) .dither-moon {
-    opacity: 1;
-    visibility: visible;
-  }
-
-  /*
-    Full moon disc = brightest object (the lamp itself).
-    Atmosphere wash stays dimmer than this core.
-  */
-  .dither-moon__body {
-    position: absolute;
-    inset: 12%;
-    border-radius: 50%;
-    background: radial-gradient(
-      circle at 32% 28%,
-      oklch(97% 0.018 95 / 0.95) 0%,
-      oklch(92% 0.022 93 / 0.88) 28%,
-      oklch(82% 0.024 90 / 0.72) 58%,
-      oklch(68% 0.02 86 / 0.52) 100%
-    );
-    box-shadow:
-      0 0 0 1px oklch(96% 0.02 95 / 0.28),
-      0 0 18px oklch(92% 0.03 92 / 0.45),
-      0 0 40px oklch(84% 0.025 90 / 0.28),
-      inset -5px -7px 14px oklch(40% 0.02 250 / 0.16);
-    filter: blur(1.1px);
-  }
-
-  .dither-cloud {
-    position: absolute;
-    top: -6%;
-    left: -8%;
-    width: min(62vw, 760px);
-    height: auto;
-    aspect-ratio: 720 / 573;
-    opacity: 0.95;
-    image-rendering: pixelated;
-    z-index: 2;
-  }
-
-  .dither-tree {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    height: min(72vh, 700px);
-    width: auto;
-    aspect-ratio: 1920 / 670;
-    opacity: 0.9;
-    image-rendering: pixelated;
-    z-index: 2;
-  }
-
-  /*
-    Single isotropic light field, origin = moon centre.
-    Distance falloff only: cloud (near) bright, tree/sea/sand (far) residual.
-  */
-  .dither-moonlight {
-    position: absolute;
-    inset: 0;
-    z-index: 3;
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      opacity 0.55s var(--ease-quiet, cubic-bezier(0.34, 0, 0.18, 1)),
-      visibility 0.55s;
     /*
-      Scene wash is secondary: peak alpha stays below the disc so the lamp
-      reads brighter than its own halo. Falloff from moon centre only.
+      Protected reading band, centred like .site-wrap. Nothing in the scene
+      (marks, clouds, stars, moon) shows inside it; it feathers out over 2.5rem per side.
+      Home/archive/404: the whole site column (header, lists, dates, footer).
     */
-    background: radial-gradient(
-      circle at var(--moon-cx) var(--moon-cy),
-      oklch(90% 0.024 92 / 0.42) 0%,
-      oklch(84% 0.02 90 / 0.32) 12%,
-      oklch(76% 0.018 90 / 0.22) 26%,
-      oklch(68% 0.015 92 / 0.14) 42%,
-      oklch(60% 0.012 95 / 0.09) 58%,
-      oklch(54% 0.01 90 / 0.055) 74%,
-      oklch(50% 0.008 88 / 0.03) 88%,
-      transparent 100%
+    --scene-safe: var(--media-width);
+    --scene-pad-left: 0px;
+    --scene-pad-right: 0px;
+    --scene-feather: 2.5rem;
+    --scene-start: calc(50% - var(--scene-safe) / 2 - var(--scene-pad-left));
+    --scene-end: calc(50% + var(--scene-safe) / 2 + var(--scene-pad-right));
+    --scene-mask: linear-gradient(
+      to right,
+      black 0,
+      black calc(var(--scene-start) - var(--scene-feather)),
+      transparent var(--scene-start),
+      transparent var(--scene-end),
+      black calc(var(--scene-end) + var(--scene-feather)),
+      black 100%
     );
-    mix-blend-mode: soft-light;
-    filter: blur(20px);
+    /*
+      Below the footer's last line there are no words left to protect, so a second mask
+      layer opens the whole width there (the script tracks that line as --ground-top).
+      Mask layers add up, so the scene shows wherever either layer is opaque.
+    */
+    --ground-top: 200vh;
+    --ground-mask: linear-gradient(to bottom, transparent var(--ground-top), black calc(var(--ground-top) + 2rem));
+    -webkit-mask-image: var(--scene-mask), var(--ground-mask);
+    mask-image: var(--scene-mask), var(--ground-mask);
   }
 
-  :global(html.dark) .dither-moonlight {
-    opacity: 1;
-    visibility: visible;
+  /* Articles: the 700px column, plus the fixed TOC (180px + 2rem gap + margin) once it shows. */
+  #dither-scene[data-page-kind='article'] {
+    --scene-safe: var(--content-width);
+    --scene-pad-left: 1rem;
+    --scene-pad-right: 1rem;
   }
 
-  /* Near the source: cloud silhouette / brightness */
-  :global(html.dark) .dither-cloud {
-    opacity: 0.88;
-    mix-blend-mode: soft-light;
-  }
-
-  /* Farther residual: tree + sea + sand */
-  :global(html.dark) .dither-tree {
-    opacity: 0.78;
-    mix-blend-mode: soft-light;
-  }
-
-  @media (max-width: 720px) {
-    .dither-cloud {
-      width: 85vw;
-      left: -12%;
+  @media (min-width: 1180px) {
+    #dither-scene[data-page-kind='article'] {
+      --scene-pad-right: 15.5rem;
     }
-    .dither-tree {
-      height: 52vh;
-    }
-    /* Article body needs room on phones: keep cloud, drop the sea/palm. */
-    #dither-scene[data-page-kind='article'] .dither-tree {
+  }
+
+  /*
+    Home: the words hang from the column's left edge and stop at 38rem (intro,
+    lists, archive entry, footer), so the band ends there and the palm and sea
+    come in over the empty right side. Only the mask band moves: the script
+    still sizes the moon against the 980px column, so it keeps to the outer
+    gutter, clear of 归档 and the theme toggle.
+  */
+  #dither-scene[data-page-kind='home'] {
+    --scene-end: calc(max(1.25rem, 50% - var(--media-width) / 2 + 1.25rem) + 38rem + 1rem);
+  }
+
+  /* Archive: the words sit in the centred 700px column (year numerals hang ~2rem left of it). */
+  #dither-scene[data-page-kind='archive'] {
+    --scene-start: calc(50% - var(--content-width) / 2 - 3rem);
+    --scene-end: calc(50% + var(--content-width) / 2 + 1rem);
+  }
+
+  /* Phones: no scene at all (the script fetches nothing below 768px either). */
+  @media not all and (min-width: 768px) {
+    #dither-scene {
       display: none;
     }
-    #dither-scene {
-      --moon-x: 5vw;
-      --moon-y: 1vh;
-      --moon-size: clamp(5rem, 26vw, 7.5rem);
-    }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .dither-moon,
-    .dither-moonlight {
-      transition: none;
-    }
+  .dither-ascii {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Zero-height probe: the script reads the band's edges here, so CSS stays their one source. */
+  .dither-band {
+    position: absolute;
+    top: 0;
+    left: var(--scene-start);
+    width: calc(var(--scene-end) - var(--scene-start));
+    height: 0;
   }
 </style>
 
-
 <script>
   (() => {
-    const host = document.getElementById('dither-scene') as HTMLDivElement | null;
-    const cloudEl = document.getElementById('dither-cloud') as HTMLCanvasElement | null;
-    const treeEl = document.getElementById('dither-tree') as HTMLCanvasElement | null;
-    if (!host || !cloudEl || !treeEl) return;
+    const host = document.getElementById('dither-scene');
+    const cv = document.getElementById('dither-ascii') as HTMLCanvasElement | null;
+    // The phone home page's still shoreline under the footer (Layout.astro) is drawn here too.
+    const strip = document.getElementById('shoreline-ascii') as HTMLCanvasElement | null;
+    if (!host || !cv) return;
 
-    // Mobile article: cloud only — skip tree decode/fetch for bandwidth + quieter reading.
-    const enableTree = !(
-      host.dataset.pageKind === 'article' &&
-      window.matchMedia('(max-width: 720px)').matches
-    );
-
-    const N = Number(host.dataset.frameCount) || 36;
     const FPS = Number(host.dataset.fps) || 12;
-    const RING = Number(host.dataset.ring) || 2;
-    const CLOUD = { w: cloudEl.width, h: cloudEl.height, dir: '/dither/cloud' };
-    const TREE = { w: treeEl.width, h: treeEl.height, dir: '/dither/tree' };
+    const GROUND_FPS = 12;
+    const LOOP = 8; // seconds in the ground's sway-and-swash cycle
+    const FONT_PX = 6;
+    const LINE = FONT_PX * 1.2;
+    const SUB_H = LINE / 4;
+    // Stippling: dot-like marks only, so tone is carried by how many dots sit where, as in the
+    // dither they come from. ' ` sit high, . , sit low, : ; " span the cell. CHARS[0] is blank.
+    const CHARS = [' ', '.', ',', "'", '`', ':', ';', '"', '*', 'o', '%'];
+    const GAIN = 1.25; // dot density → ink density, kept below saturation
+    // 4×4 Bayer, centred on 0: nudges each sub-cell across the quantisation steps in an ordered
+    // pattern, so an even grey breaks into alternating marks instead of one repeated glyph.
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5);
+    const DITHER = 0.33;
+    const MOON = 'oklch(94% 0.03 88)';
+    const TAU = Math.PI * 2;
+    // The ground frame: 1920×670, the sea's top edge at y 480, the palm's crown from y 40 and its
+    // foot near (1700, 600), on a small mound.
+    const TREE_W = 1920;
+    const TREE_H = 670;
+    const HORIZON = 480;
+    // The cloud frame, and the pieces of it that become clouds, [x, y, w, h] in frame px: the
+    // whole cloud first, then its tower, the flat lump on the right, the body on the left, the
+    // low body and the wisps at the top left.
+    const CLOUD_W = 720;
+    const CLOUD_H = 573;
+    const PIECES = [
+      [15, 55, 690, 480],
+      [215, 85, 260, 200],
+      [420, 300, 290, 200],
+      [40, 260, 300, 230],
+      [200, 330, 330, 180],
+      [20, 80, 240, 150],
+    ];
 
-    const cctx = cloudEl.getContext('2d', { alpha: true });
-    const tctx = enableTree ? treeEl.getContext('2d', { alpha: true }) : null;
-    if (!cctx) return;
-    if (enableTree && !tctx) return;
-    cctx.imageSmoothingEnabled = false;
-    if (tctx) tctx.imageSmoothingEnabled = false;
+    type Rect = { x: number; y: number; w: number; h: number };
+    // A run of glyphs at one ink level; seg 1 is the run inside the reading band.
+    type Item = { x: number; y: number; L: number; s: string; seg: number };
+    type Grid = { ctx: CanvasRenderingContext2D; W: number; H: number; cw: number; cols: number; rows: number; lut: Uint8Array };
+    type Ink = { xs: Uint16Array; ys: Uint16Array; as: Uint8Array };
+    // Character cells [row0, row0 + cells.length / cols) that another layer has already inked.
+    type Block = { row0: number; cells: Uint8Array };
 
-    const pad = (i: number) => String(i).padStart(2, '0');
-    const frameUrl = (dir: string, i: number) => `${dir}/frame-${pad(i)}.webp`;
-
-    const loadBitmap = async (url: string) => {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`dither load ${url}: ${res.status}`);
-      return createImageBitmap(await res.blob());
+    const root = document.documentElement;
+    const family = getComputedStyle(host).fontFamily || 'monospace';
+    const rem = parseFloat(getComputedStyle(root).fontSize) || 16;
+    const media = parseFloat(getComputedStyle(host).getPropertyValue('--media-width')) || 980;
+    const wideMQ = window.matchMedia('(min-width: 768px)');
+    const reduceMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    const smooth = (a: number, b: number, v: number) => {
+      const t = clamp((v - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
     };
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+    // Glyph shapes are measured from the real face, so wait for it (but not forever).
+    const fontReady = Promise.race([
+      document.fonts?.load(`${FONT_PX}px ${family}`).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 2500)),
+    ]);
 
-    type Cache = Map<number, ImageBitmap>;
-    type Loading = Map<number, Promise<ImageBitmap | null>>;
-
-    const makeRing = () => {
-      const cache: Cache = new Map();
-      const loading: Loading = new Map();
-
-      const ensure = (dir: string, idx: number) => {
-        const hit = cache.get(idx);
-        if (hit) return Promise.resolve(hit);
-        const pending = loading.get(idx);
-        if (pending) return pending;
-        const p = loadBitmap(frameUrl(dir, idx))
-          .then((bm) => {
-            loading.delete(idx);
-            if (cancelled) {
-              bm.close();
-              return null;
-            }
-            cache.set(idx, bm);
-            return bm;
-          })
-          .catch(() => {
-            loading.delete(idx);
-            return null;
-          });
-        loading.set(idx, p);
-        return p;
+    // ---------- theme ----------
+    const readPalette = () => {
+      const dark = root.classList.contains('dark');
+      return {
+        dark,
+        ink: getComputedStyle(root).getPropertyValue('--ink').trim() || (dark ? 'white' : 'black'),
+        // Three ink levels by local dot density: light prints like the old 0.9 multiply,
+        // at night the same marks are a dim moonlit grey.
+        alpha: dark ? [0, 0.2, 0.32, 0.46] : [0, 0.46, 0.68, 0.86],
       };
+    };
+    let pal = readPalette();
+    const onTheme: Array<() => void> = [];
+    new MutationObserver(() => {
+      pal = readPalette();
+      onTheme.forEach((fn) => fn());
+    }).observe(root, { attributes: true, attributeFilter: ['class'] });
 
-      const trim = (center: number) => {
-        for (const [k, bm] of cache) {
-          if (Math.abs(k - center) > RING) {
-            bm.close();
-            cache.delete(k);
+    // ---------- glyph matching ----------
+    // Each glyph as a 2×4 grid of ink coverage at this device scale; every 2×4 pattern of four
+    // coverage levels (4^8 = 65,536) is matched once to its nearest glyph.
+    const luts = new Map<number, Uint8Array>();
+    function lutFor(dpr: number, cw: number) {
+      const cached = luts.get(dpr);
+      if (cached) return cached;
+      const gw = Math.max(2, Math.round(cw * dpr));
+      const gh = Math.max(4, Math.round(LINE * dpr));
+      const c = document.createElement('canvas');
+      c.width = gw;
+      c.height = gh;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.font = `${FONT_PX * dpr}px ${family}`;
+      g.textBaseline = 'top';
+      const feats = new Float32Array(CHARS.length * 8);
+      let maxF = 0;
+      CHARS.forEach((ch, k) => {
+        g.clearRect(0, 0, gw, gh);
+        g.fillText(ch, 0, (gh - FONT_PX * dpr) / 2);
+        const d = g.getImageData(0, 0, gw, gh).data;
+        for (let i = 0; i < 8; i++) {
+          const x0 = ((i & 1) * gw) >> 1;
+          const x1 = (((i & 1) + 1) * gw) >> 1;
+          const y0 = ((i >> 1) * gh) >> 2;
+          const y1 = (((i >> 1) + 1) * gh) >> 2;
+          let s = 0;
+          for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) s += d[(y * gw + x) * 4 + 3];
+          feats[k * 8 + i] = s / (Math.max(1, (x1 - x0) * (y1 - y0)) * 255);
+          maxF = Math.max(maxF, feats[k * 8 + i]);
+        }
+      });
+      if (maxF > 0) for (let i = 0; i < feats.length; i++) feats[i] /= maxF;
+      const lut = new Uint8Array(65536);
+      const v = new Float32Array(8);
+      for (let idx = 0; idx < 65536; idx++) {
+        for (let i = 0; i < 8; i++) v[i] = ((idx >> (i * 2)) & 3) / 3;
+        let best = 0;
+        let bestE = Infinity;
+        for (let k = 0; k < CHARS.length; k++) {
+          let e = 0;
+          for (let i = 0; i < 8; i++) {
+            const dd = v[i] - feats[k * 8 + i];
+            e += dd * dd;
+          }
+          if (e < bestE) {
+            bestE = e;
+            best = k;
           }
         }
-      };
+        lut[idx] = best;
+      }
+      luts.set(dpr, lut);
+      return lut;
+    }
 
-      const warm = (dir: string, center: number) => {
-        const jobs: Promise<ImageBitmap | null>[] = [];
-        for (let d = -RING; d <= RING; d++) {
-          const idx = center + d;
-          if (idx >= 0 && idx < N) jobs.push(ensure(dir, idx));
+    function makeGrid(canvas: HTMLCanvasElement, W: number, H: number, maxDpr: number): Grid | null {
+      const ctx = canvas.getContext('2d');
+      if (!ctx || W < 1 || H < 1) return null;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = `${FONT_PX}px ${family}`;
+      ctx.textBaseline = 'top';
+      const cw = ctx.measureText('M').width || FONT_PX * 0.6;
+      return { ctx, W, H, cw, cols: Math.ceil(W / cw) + 1, rows: Math.ceil(H / LINE) + 1, lut: lutFor(dpr, cw) };
+    }
+
+    // Coverage for character rows [row0, row1) (sub-cells row-major across the full width) →
+    // runs of glyphs in up to three ink levels. Characters already inked in `block` stay blank;
+    // `lo`/`hi` limit each row to the columns in use. The reading `band` [first, end) columns get
+    // runs of their own (seg 1), so they can be left out when drawn — or, with `dropBand`, are
+    // not set at all.
+    type Opts = { gain: number; leveled: boolean; block?: Block; lo?: Int32Array; hi?: Int32Array; band?: number[]; dropBand?: boolean };
+    function toItems(g: Grid, cov: Float32Array, row0: number, row1: number, o: Opts) {
+      const { gain, leveled, block, lo, hi, band, dropBand } = o;
+      const out: Item[] = [];
+      const subW = g.cols * 2;
+      const bufs = [0, 1, 2].map(() => new Array<string>(g.cols).fill(' '));
+      const ends = band ? [band[0], band[1], g.cols] : [g.cols];
+      for (let r = row0; r < row1; r++) {
+        const c0 = lo ? lo[r - row0] : 0;
+        const c1 = hi ? hi[r - row0] : g.cols;
+        if (c1 <= c0) continue;
+        const from = [-1, -1, -1, -1, -1, -1, -1, -1, -1]; // per level × run
+        const br = block ? (r - block.row0) * g.cols : -1;
+        const blocked = block && br >= 0 && br < block.cells.length ? block.cells : null;
+        for (let c = c0; c < c1; c++) {
+          if (dropBand && band && c >= band[0] && c < band[1]) c = band[1]; // never set, never seen
+          if (c >= c1) break;
+          if (blocked && blocked[br + c]) continue;
+          let idx = 0;
+          let sum = 0;
+          for (let i = 0; i < 8; i++) {
+            const gy = r * 4 + (i >> 1);
+            const gx = c * 2 + (i & 1);
+            let v = Math.min(1, cov[(gy - row0 * 4) * subW + gx] * gain);
+            sum += v;
+            if (v > 0) v += BAYER[((gy & 3) << 2) | (gx & 3)] * DITHER; // empty sky stays empty
+            idx |= (v < 1 / 6 ? 0 : v < 0.5 ? 1 : v < 5 / 6 ? 2 : 3) << (i * 2);
+          }
+          const k = g.lut[idx];
+          if (!k) continue;
+          const m = sum / 8;
+          const L = leveled ? (m < 0.28 ? 0 : m < 0.58 ? 1 : 2) : 0;
+          const seg = band ? (c < band[0] ? 0 : c < band[1] ? 1 : 2) : 0;
+          bufs[L][c] = CHARS[k];
+          if (from[L * 3 + seg] < 0) from[L * 3 + seg] = c;
         }
-        trim(center);
-        return Promise.all(jobs);
-      };
-
-      const get = (idx: number) => cache.get(idx);
-      const clear = () => {
-        for (const bm of cache.values()) bm.close();
-        cache.clear();
-        loading.clear();
-      };
-
-      return { ensure, warm, get, clear };
-    };
-
-    const cloud = makeRing();
-    const tree = enableTree ? makeRing() : null;
-    let cancelled = false;
-    let raf = 0;
-    let i = 0;
-    let dir = 1;
-    let last = 0;
-    const dt = 1000 / FPS;
-
-    const paint = (cb: ImageBitmap, tb: ImageBitmap | null) => {
-      // clear + draw in same task — no empty intermediate frame
-      cctx.clearRect(0, 0, CLOUD.w, CLOUD.h);
-      cctx.drawImage(cb, 0, 0);
-      if (tctx && tb) {
-        tctx.clearRect(0, 0, TREE.w, TREE.h);
-        tctx.drawImage(tb, 0, 0);
+        // Emit each level's runs, broken at gaps of 16+ blanks so no long stretch of spaces is set.
+        const y = r * LINE + (LINE - FONT_PX) / 2;
+        for (let L = 0; L < 3; L++) {
+          const buf = bufs[L];
+          for (let seg = 0; seg < ends.length; seg++) {
+            const f = from[L * 3 + seg];
+            if (f < 0) continue;
+            const end = ends[seg];
+            let start = -1;
+            let gap = 0;
+            for (let c = f; c <= end; c++) {
+              if (c < end && buf[c] !== ' ') {
+                if (start < 0) start = c;
+                gap = 0;
+                continue;
+              }
+              gap++;
+              if (start >= 0 && (gap >= 16 || c === end)) {
+                out.push({ x: start * g.cw, y, L: L + 1, s: buf.slice(start, c - gap + 1).join(''), seg });
+                start = -1;
+              }
+            }
+            buf.fill(' ', f, end);
+          }
+        }
       }
-    };
+      return out;
+    }
 
-    const paintIfReady = (idx: number) => {
-      const cb = cloud.get(idx);
-      if (!cb) return;
-      if (!enableTree || !tree) {
-        paint(cb, null);
-        return;
+    function drawItems(g: Grid, items: Item[], hideBand = false) {
+      g.ctx.fillStyle = pal.ink;
+      for (const it of items) {
+        if (hideBand && it.seg === 1) continue;
+        g.ctx.globalAlpha = pal.alpha[it.L];
+        g.ctx.fillText(it.s, it.x, it.y);
       }
-      const tb = tree.get(idx);
-      if (tb) paint(cb, tb);
-    };
+      g.ctx.globalAlpha = 1;
+    }
 
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) {
-      if (enableTree) {
-        Promise.all([
-          loadBitmap('/dither/cloud.webp'),
-          loadBitmap('/dither/tree.webp'),
-        ]).then(([c, t]) => paint(c, t));
+    const scratch = document.createElement('canvas');
+    const sctx = scratch.getContext('2d', { willReadFrequently: true })!;
+    function pixels(img: CanvasImageSource, w: number, h: number) {
+      scratch.width = w;
+      scratch.height = h;
+      sctx.clearRect(0, 0, w, h);
+      sctx.drawImage(img, 0, 0);
+      const d = sctx.getImageData(0, 0, w, h).data;
+      scratch.width = scratch.height = 0;
+      return d;
+    }
+
+    // ---------- the ground: palm, sea and beach, set in motion ----------
+    // The still frame's dots, once: position and strength of every inked pixel.
+    function readInk(img: CanvasImageSource): Ink {
+      const d = pixels(img, TREE_W, TREE_H);
+      let n = 0;
+      for (let p = 3; p < d.length; p += 4) if (d[p]) n++;
+      const ink = { xs: new Uint16Array(n), ys: new Uint16Array(n), as: new Uint8Array(n) };
+      for (let p = 3, i = 0; p < d.length; p += 4) {
+        if (!d[p]) continue;
+        const q = (p - 3) >> 2;
+        ink.xs[i] = q % TREE_W;
+        ink.ys[i] = (q / TREE_W) | 0;
+        ink.as[i++] = d[p];
+      }
+      return ink;
+    }
+
+    // Per frame-row amplitudes (frame px): the swell on the open sea, the swash up the beach,
+    // and how far the palm bends at that height (none at its foot).
+    const swellAmp = new Float32Array(TREE_H);
+    const swashAmp = new Float32Array(TREE_H);
+    const bend = new Float32Array(TREE_H);
+    for (let y = 0; y < TREE_H; y++) {
+      if (y >= HORIZON) {
+        swellAmp[y] = 2 * Math.exp(-(((y - 515) / 30) ** 2));
+        swashAmp[y] = 7 * Math.exp(-(((y - 585) / 40) ** 2));
       } else {
-        loadBitmap('/dither/cloud.webp').then((c) => paint(c, null));
+        bend[y] = ((600 - y) / 560) ** 1.6;
       }
+    }
+    const swellX = new Float32Array(TREE_W);
+    const swashX = new Float32Array(TREE_W);
+
+    // Adds the ground's dots at loop phase p (0..1) into cov (character rows from row0). The palm
+    // leans from its foot and its fronds flutter; swells roll along the open sea and the swash
+    // line runs up and down the beach, calm around the trunk and the mound at its foot. Where the
+    // frame stops short of the left edge, a mirrored copy of the open sea carries the beach on.
+    function addGround(g: Grid, ink: Ink, rect: Rect, p: number, cov: Float32Array, row0: number) {
+      for (let x = 0; x < TREE_W; x++) {
+        swellX[x] = Math.sin(TAU * (p - x / 640));
+        swashX[x] = Math.sin(TAU * (2 * p - x / 420));
+      }
+      const lean = 9 * (0.75 * Math.sin(TAU * p) + 0.25 * Math.sin(2 * TAU * p + 0.9));
+      const subW = g.cols * 2;
+      const subRows = cov.length / subW;
+      const sw = g.cw / 2;
+      const kx = rect.w / TREE_W;
+      const ky = rect.h / TREE_H;
+      const norm = (kx * ky) / (255 * sw * SUB_H); // frame pixels per sub-cell → coverage
+      const { xs, ys, as } = ink;
+      for (let i = 0; i < xs.length; i++) {
+        const x = xs[i];
+        const y = ys[i];
+        let dx = 0;
+        let dy = swellAmp[y] * swellX[x] + swashAmp[y] * swashX[x];
+        if (x > 1630 && x < 1810 && y > 470 && y < 632) {
+          const foot = y > 565;
+          dy *= smooth(foot ? 48 : 14, foot ? 78 : 40, Math.abs(x - (foot ? 1730 : 1650 + 0.19 * (y - 340))));
+        }
+        if (x > 1440 && bend[y]) {
+          dx = lean * bend[y];
+          if (y < 360) {
+            dx += 2.5 * Math.sin(2 * TAU * p + x / 23 + y / 17);
+            dy += 1.5 * Math.cos(2 * TAU * p + x / 19);
+          }
+        }
+        const gy = Math.floor((rect.y + (y + 0.5 + dy) * ky) / SUB_H) - row0 * 4;
+        if (gy < 0 || gy >= subRows) continue;
+        const a = as[i] * norm;
+        const fx = (x + 0.5 + dx) * kx;
+        const gx = Math.floor((rect.x + fx) / sw);
+        if (gx >= 0 && gx < subW) cov[gy * subW + gx] += a;
+        if (rect.x > 0 && x < 1400) {
+          const mx = Math.floor((rect.x - fx) / sw);
+          if (mx >= 0) cov[gy * subW + mx] += a;
+        }
+      }
+    }
+
+    // ---------- phones: the home page's still shoreline strip ----------
+    if (!wideMQ.matches) {
+      const box = strip?.parentElement;
+      const img = box?.querySelector('img');
+      if (!strip || !box || !img) return;
+      let sg: Grid | null = null;
+      let items: Item[] = [];
+      let ink: Ink | null = null;
+      const paintStrip = () => {
+        if (!sg) return;
+        sg.ctx.clearRect(0, 0, sg.W, sg.H);
+        drawItems(sg, items);
+      };
+      const build = () => {
+        sg = makeGrid(strip, box.clientWidth, box.clientHeight, 3);
+        if (!sg) return;
+        ink ||= readInk(img);
+        // object-fit: cover, anchored bottom right — the palm and the sea
+        const s = Math.max(sg.W / TREE_W, sg.H / TREE_H);
+        const cov = new Float32Array(sg.rows * 4 * sg.cols * 2);
+        addGround(sg, ink, { x: sg.W - TREE_W * s, y: sg.H - TREE_H * s, w: TREE_W * s, h: TREE_H * s }, 0, cov, 0);
+        items = toItems(sg, cov, 0, sg.rows, { gain: GAIN, leveled: true });
+        paintStrip();
+        box.classList.add('is-ascii');
+      };
+      // The lazy <img> is the source (and the no-JS fallback): set it once it arrives.
+      const start = () => {
+        void fontReady.then(build);
+        onTheme.push(paintStrip);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        window.addEventListener('resize', () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => sg && box.clientWidth !== sg.W && build(), 200);
+        });
+      };
+      if (img.complete && img.naturalWidth) start();
+      else img.addEventListener('load', start, { once: true });
       return;
     }
 
-    const tick = (ts: number) => {
-      if (cancelled) return;
-      if (ts - last >= dt) {
-        last = ts;
-        i += dir;
-        if (i >= N - 1) {
-          i = N - 1;
-          dir = -1;
-        } else if (i <= 0) {
-          i = 0;
-          dir = 1;
+    // ---------- noise ----------
+    function hash(x: number, y: number, z: number) {
+      let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(z | 0, 0x2545f491);
+      h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+    function noise(x: number, y: number) {
+      const xi = Math.floor(x);
+      const yi = Math.floor(y);
+      const u = (x - xi) * (x - xi) * (3 - 2 * (x - xi));
+      const v = (y - yi) * (y - yi) * (3 - 2 * (y - yi));
+      const a = hash(xi, yi, 0);
+      const b = hash(xi + 1, yi, 0);
+      const c = hash(xi, yi + 1, 0);
+      const d = hash(xi + 1, yi + 1, 0);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+    function fbm(x: number, y: number) {
+      return (noise(x, y) * 0.5 + noise(x * 2.03, y * 2.03) * 0.25 + noise(x * 4.1, y * 4.1) * 0.125) / 0.875;
+    }
+
+    // ---------- the sky: drifting clouds ----------
+    // A cloud is one piece of the cloud frame, box-filtered onto its own sub-cell grid at two
+    // keyframes (the second nudged and 3% larger); the sky crossfades between them slowly, so
+    // each cloud billows as it drifts. Pieces cut from the whole are feathered at their edges.
+    type Cloud = { w: number; cols: number; rows: number; k0: Float32Array; k1: Float32Array; x0: number; y: number; v: number; period: number; ph: number };
+    function cloudKeys(alpha: Uint8Array, piece: number[], sx: number, sy: number, flip: boolean, sw: number, seed: number) {
+      const [px, py, pw, ph] = piece;
+      const whole = piece === PIECES[0];
+      const w = pw * sx;
+      const cols = Math.ceil(w / sw) + 1;
+      const rows = Math.ceil((ph * sy) / SUB_H) + 1;
+      const key = (ox: number, oy: number, grow: number, o: number) => {
+        const cov = new Float32Array(cols * rows);
+        const fx = 1 / (sx * grow); // frame px per css px
+        const fy = 1 / (sy * grow);
+        for (let r = 0; r < rows; r++) {
+          const Y0 = Math.floor(py + oy + r * SUB_H * fy);
+          const Y1 = Math.max(Y0 + 1, Math.floor(py + oy + (r + 1) * SUB_H * fy));
+          for (let c = 0; c < cols; c++) {
+            let a = c * sw * fx;
+            let b = (c + 1) * sw * fx;
+            if (flip) [a, b] = [pw - b, pw - a];
+            const X0 = Math.floor(px + ox + a);
+            const X1 = Math.max(X0 + 1, Math.floor(px + ox + b));
+            let s = 0;
+            for (let y = Math.max(0, Y0); y < Math.min(CLOUD_H, Y1); y++) {
+              for (let x = Math.max(0, X0); x < Math.min(CLOUD_W, X1); x++) s += alpha[y * CLOUD_W + x];
+            }
+            let v = s / ((X1 - X0) * (Y1 - Y0) * 255);
+            if (!whole && v > 0) {
+              const u = ((c + 0.5) / cols) * 2 - 1;
+              const q = ((r + 0.5) / rows) * 2 - 1;
+              v *= smooth(0, 0.35, 1 - Math.hypot(u, q) + (fbm(u * 2.5 + o, q * 2.5) - 0.5) * 0.6);
+            }
+            cov[r * cols + c] = v;
+          }
         }
-        paintIfReady(i);
-        const jobs = [cloud.warm(CLOUD.dir, i)];
-        if (tree) jobs.push(tree.warm(TREE.dir, i));
-        void Promise.all(jobs).then(() => {
-          if (!cancelled) paintIfReady(i);
+        return cov;
+      };
+      return { w, cols, rows, k0: key(0, 0, 1, seed), k1: key(5, -3, 1.03, seed + 3.1) };
+    }
+
+    type Geo = { tree: Rect | null; top: number; crown: number; horizon: number; moon: { x: number; y: number; r: number } | null };
+    const article = host.dataset.pageKind === 'article';
+    // The palm and sea anchored bottom right as before; the sky from the header line (4.75rem)
+    // down to the horizon, behind the palm's crown.
+    function sceneGeo(W: number, H: number): Geo {
+      const treeH = Math.min(H * 0.62, 600);
+      const treeW = (treeH * TREE_W) / TREE_H;
+      const tree = article ? null : { x: W - treeW, y: H - treeH, w: treeW, h: treeH };
+      let moon = null;
+      // The moon: right gutter beyond the site column, from 1280px, never on articles.
+      if (!article && W >= 1280) {
+        const right = clamp(W * 0.025, rem, 3 * rem);
+        const size = clamp(W / 2 - media / 2 - 2.5 * rem - right - rem, 0, 8.5 * rem);
+        const top = clamp(H * 0.11, 5.5 * rem, 8 * rem);
+        if (size >= 3 * rem) moon = { x: W - right - size / 2, y: top + size / 2, r: size * 0.38 };
+      }
+      return {
+        tree,
+        top: 4.75 * rem,
+        crown: tree ? tree.y + (36 / TREE_H) * treeH : H,
+        horizon: tree ? tree.y + (HORIZON / TREE_H) * treeH : H * 0.7,
+        moon,
+      };
+    }
+
+    // Many clouds on a loop wider than the screen: the whole cloud where the old one sat, then
+    // its pieces at random depths — nearer ones larger, higher and faster, farther ones smaller,
+    // flatter, lower and slower. All drift left to right.
+    let clouds: Cloud[] = [];
+    let track = 1;
+    let pad = 0;
+    function buildClouds(g: Grid, alpha: Uint8Array, top: number, bottom: number) {
+      const sw = g.cw / 2;
+      const skyH = Math.max(80, bottom - top);
+      const s0 = Math.min(Math.min(0.36 * g.W, 520) / 690, (skyH * 0.62) / 480);
+      const n = clamp(Math.round(g.W / 130), 6, 14);
+      pad = 690 * s0 + 40;
+      track = g.W + 2 * pad;
+      clouds = [];
+      for (let i = 0; i < n; i++) {
+        const rnd = (k: number) => hash(i, k, 53);
+        const depth = i === 0 ? 0.15 : rnd(1); // 0 near, 1 far
+        const piece = i === 0 ? PIECES[0] : PIECES[1 + ((i - 1) % (PIECES.length - 1))];
+        const sx = i === 0 ? s0 : s0 * (1.15 - 0.6 * depth);
+        const sy = sx * (1 - 0.25 * depth);
+        const h = piece[3] * sy;
+        clouds.push({
+          ...cloudKeys(alpha, piece, sx, sy, i > 0 && rnd(2) > 0.5, sw, i * 7.31),
+          x0: i === 0 ? pad - 0.08 * g.W : ((i * 0.618034 + 0.2 * rnd(3)) % 1) * track,
+          y: top + Math.max(0, skyH - h) * (i === 0 ? 0 : 0.05 + 0.9 * depth * depth),
+          v: 3 + 9 * (1 - depth),
+          period: 24 + 18 * rnd(6),
+          ph: rnd(7),
         });
       }
-      raf = requestAnimationFrame(tick);
-    };
+    }
 
-    const start = () => {
-      if (!cancelled && !raf) raf = requestAnimationFrame(tick);
-    };
-    const stop = () => {
-      cancelAnimationFrame(raf);
-      raf = 0;
-    };
-    const onVis = () => (document.hidden ? stop() : start());
-    document.addEventListener('visibilitychange', onVis);
+    let grid: Grid | null = null;
+    // The reading band, in character columns [first, end), as the mask hides it fully.
+    let band = [0, 0];
+    let sky = new Float32Array(0);
+    let skyRow0 = 0;
+    let skyRow1 = 0;
+    // Per sky character row, the columns the clouds reach this frame.
+    let spanLo = new Int32Array(0);
+    let spanHi = new Int32Array(0);
+    // Each cloud slides by fractions of a sub-cell (linear interpolation across columns), so it
+    // glides rather than steps; overlapping clouds combine as a union.
+    function composeSky(g: Grid, t: number) {
+      sky.fill(0);
+      spanLo.fill(g.cols);
+      spanHi.fill(0);
+      const subW = g.cols * 2;
+      const sw = g.cw / 2;
+      const subRows = (skyRow1 - skyRow0) * 4;
+      for (const cl of clouds) {
+        const x = ((((cl.x0 + cl.v * t) % track) + track) % track) - pad;
+        if (x > g.W || x + cl.w < 0) continue;
+        const ix = Math.floor(x / sw);
+        const f = x / sw - ix;
+        const iy = Math.round(cl.y / SUB_H) - skyRow0 * 4;
+        const m = 0.5 - 0.5 * Math.cos(TAU * (t / cl.period + cl.ph));
+        const cLo = Math.max(0, ix >> 1);
+        const cHi = Math.min(g.cols, ((ix + cl.cols) >> 1) + 1);
+        // Sub-columns of the cloud [first, last] on screen, and the band's, which are skipped.
+        const c0 = Math.max(0, -ix);
+        const c1 = Math.min(cl.cols, subW - 1 - ix);
+        const s0 = band[0] * 2 - ix;
+        const s1 = band[1] * 2 - ix;
+        for (let r = 0; r < cl.rows; r++) {
+          const gy = iy + r;
+          if (gy < 0 || gy >= subRows) continue;
+          const R = gy >> 2;
+          spanLo[R] = Math.min(spanLo[R], cLo);
+          spanHi[R] = Math.max(spanHi[R], cHi);
+          const o = r * cl.cols;
+          const at = (c: number) => (c >= 0 && c < cl.cols ? cl.k0[o + c] + (cl.k1[o + c] - cl.k0[o + c]) * m : 0);
+          let prev = at(c0 - 1);
+          for (let c = c0; c <= c1; c++) {
+            if (c >= s0 && c < s1) {
+              c = s1 - 1;
+              prev = at(c);
+              continue;
+            }
+            const cur = at(c);
+            const v = cur * (1 - f) + prev * f;
+            prev = cur;
+            if (v <= 0) continue;
+            const k = gy * subW + ix + c;
+            sky[k] += v - sky[k] * v;
+          }
+        }
+      }
+    }
+    const skyAt = (g: Grid, gy: number, gx: number) =>
+      gy >= skyRow0 * 4 && gy < skyRow1 * 4 ? sky[(gy - skyRow0 * 4) * g.cols * 2 + gx] : 0;
 
-    const boot = enableTree && tree
-      ? Promise.all([cloud.ensure(CLOUD.dir, 0), tree.ensure(TREE.dir, 0)]).then(
-          ([c0, t0]) => {
-            if (c0 && t0) paint(c0, t0);
-            return Promise.all([
-              cloud.warm(CLOUD.dir, 0),
-              tree.warm(TREE.dir, 0),
-            ]);
-          },
-        )
-      : cloud.ensure(CLOUD.dir, 0).then((c0) => {
-          if (c0) paint(c0, null);
-          return cloud.warm(CLOUD.dir, 0);
+    // ---------- night: stars and a moon, behind the clouds ----------
+    type Star = { x: number; y: number; r: number; c: number; ph: number; sp: number };
+    let stars: Star[] = [];
+    let moon: { r0: number; r1: number; c0: number; c1: number; disc: Float32Array; glow: Float32Array; d: Float32Array; h: Float32Array } | null = null;
+    function buildNight(g: Grid, geo: Geo) {
+      const m = geo.moon;
+      stars = [];
+      for (let r = skyRow0; r < skyRow1; r++) {
+        for (let c = 0; c < g.cols; c++) {
+          if (hash(c, r, 91) > 0.006 || (c >= band[0] && c < band[1])) continue;
+          const x = c * g.cw;
+          const y = r * LINE;
+          if (m && Math.hypot(x - m.x, y - m.y) < m.r * 1.9) continue;
+          stars.push({ x, y: y + (LINE - FONT_PX) / 2, r, c, ph: hash(c, r, 7) * TAU, sp: 0.5 + hash(r, c, 3) * 1.6 });
+        }
+      }
+      moon = null;
+      if (!m) return;
+      // A sphere lit from the upper left, with limb darkening and darker seas, plus a faint halo.
+      const subW = g.cols * 2;
+      const sw = g.cw / 2;
+      const r0 = Math.max(0, Math.floor((m.y - m.r * 1.8) / LINE));
+      const r1 = Math.min(g.rows, Math.ceil((m.y + m.r * 1.8) / LINE) + 1);
+      const c0 = Math.max(0, Math.floor((m.x - m.r * 1.8) / sw));
+      const c1 = Math.min(subW, Math.ceil((m.x + m.r * 1.8) / sw) + 1);
+      const size = (r1 - r0) * 4 * subW;
+      const disc = new Float32Array(size);
+      const glow = new Float32Array(size);
+      for (let sr = r0 * 4; sr < r1 * 4; sr++) {
+        for (let sc = c0; sc < c1; sc++) {
+          const dx = ((sc + 0.5) * sw - m.x) / m.r;
+          const dy = ((sr + 0.5) * SUB_H - m.y) / m.r;
+          const dist = Math.hypot(dx, dy);
+          const k = (sr - r0 * 4) * subW + sc;
+          if (dist <= 1) {
+            const z = Math.sqrt(1 - dist * dist);
+            let I = 0.2 + 0.8 * Math.max(0, -0.52 * dx - 0.6 * dy + 0.61 * z);
+            I *= 0.6 + 0.4 * z;
+            I *= 1 - 0.42 * clamp((fbm(dx * 1.7 + 3.1, dy * 1.7 + 7.3) - 0.5) * 3.4, 0, 1);
+            disc[k] = clamp(I * 1.1, 0, 1);
+          } else if (dist < 1.8) {
+            glow[k] = 0.3 * (1 - (dist - 1) / 0.8) ** 2;
+          }
+        }
+      }
+      moon = { r0, r1, c0, c1, disc, glow, d: new Float32Array(size), h: new Float32Array(size) };
+    }
+
+    function drawNight(g: Grid, t: number, block?: Block) {
+      const { ctx } = g;
+      ctx.fillStyle = pal.ink;
+      for (const st of stars) {
+        // behind a cloud, or behind the palm
+        if (skyAt(g, st.r * 4 + 2, st.c * 2 + 1) > 0.03) continue;
+        if (block && block.cells[(st.r - block.row0) * g.cols + st.c]) continue;
+        const b = 0.5 + 0.5 * Math.sin(t * st.sp + st.ph);
+        ctx.globalAlpha = 0.22 + 0.62 * b * b;
+        ctx.fillText(b > 0.93 ? '*' : b > 0.8 ? '+' : '.', st.x, st.y);
+      }
+      if (!moon) return;
+      // Clouds passing in front hide the moon and its halo where they are thick.
+      const subW = g.cols * 2;
+      const { r0, r1, c0, c1, disc, glow, d, h } = moon;
+      for (let sr = r0 * 4; sr < r1 * 4; sr++) {
+        for (let sc = c0; sc < c1; sc++) {
+          const k = (sr - r0 * 4) * subW + sc;
+          const clear = 1 - clamp(skyAt(g, sr, sc) * 4, 0, 1);
+          d[k] = disc[k] * clear;
+          h[k] = glow[k] * clear;
+        }
+      }
+      ctx.fillStyle = MOON;
+      ctx.globalAlpha = 0.32;
+      for (const it of toItems(g, h, r0, r1, { gain: 1, leveled: false })) ctx.fillText(it.s, it.x, it.y);
+      ctx.globalAlpha = 0.95;
+      for (const it of toItems(g, d, r0, r1, { gain: 1, leveled: false })) ctx.fillText(it.s, it.x, it.y);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---------- wide screens: the fixed scene ----------
+    const still = reduceMQ.matches;
+    const groundCount = still ? 1 : LOOP * GROUND_FPS;
+    // Two still frames, each fetched once at low priority; their pixels are kept, so a resize
+    // sets everything again without touching the network. Articles have no ground.
+    const load = (url: string) =>
+      fetch(url, { priority: 'low' } as RequestInit)
+        .then((res) => {
+          if (!res.ok) throw new Error(`${url}: ${res.status}`);
+          return res.blob();
+        })
+        .then((b) => createImageBitmap(b))
+        .catch(() => null);
+    const cloudReady = load('/dither/cloud.webp').then((bm) => {
+      if (!bm) return null;
+      const d = pixels(bm, CLOUD_W, CLOUD_H);
+      bm.close();
+      const alpha = new Uint8Array(CLOUD_W * CLOUD_H);
+      for (let i = 0; i < alpha.length; i++) alpha[i] = d[i * 4 + 3];
+      return alpha;
+    });
+    const inkReady = article
+      ? Promise.resolve(null)
+      : load('/dither/tree.webp').then((bm) => {
+          if (!bm) return null;
+          const ink = readInk(bm);
+          bm.close();
+          return ink;
         });
 
-    boot
-      .then(() => {
-        if (!document.hidden) start();
-      })
-      .catch(() => {
-        if (enableTree) {
-          Promise.all([
-            loadBitmap('/dither/cloud.webp'),
-            loadBitmap('/dither/tree.webp'),
-          ]).then(([c, t]) => paint(c, t));
-        } else {
-          loadBitmap('/dither/cloud.webp').then((c) => paint(c, null));
+    let ground: Item[][] = [];
+    let occ: Uint8Array[] = []; // per ground frame: the cells it inks above the horizon
+    let groundRow0 = 0;
+    let groundReady = 0;
+    let groundOpen = false; // the band below the footer is open: draw the ground's band runs too
+    let job = 0;
+    let t = 0;
+    async function layout() {
+      const my = ++job;
+      const g = makeGrid(cv!, host!.clientWidth, host!.clientHeight, 2);
+      grid = g;
+      const frames: Item[][] = (ground = []);
+      const covered: Uint8Array[] = (occ = []);
+      groundReady = 0;
+      clouds = [];
+      if (!g) return;
+      const subW = g.cols * 2;
+      // Character columns wholly inside the band: nothing there is ever seen above the footer.
+      const box = host!.querySelector('.dither-band')?.getBoundingClientRect();
+      band = box && box.width > 0 ? [Math.ceil(box.left / g.cw), Math.floor(box.right / g.cw)] : [0, 0];
+      if (band[1] < band[0]) band = [0, 0];
+      const geo = sceneGeo(g.W, g.H);
+      skyRow0 = Math.ceil(geo.top / LINE);
+      skyRow1 = Math.max(skyRow0 + 1, Math.min(g.rows, Math.ceil(geo.horizon / LINE)));
+      sky = new Float32Array((skyRow1 - skyRow0) * 4 * subW);
+      spanLo = new Int32Array(skyRow1 - skyRow0);
+      spanHi = new Int32Array(skyRow1 - skyRow0);
+      buildNight(g, geo);
+      const alpha = await cloudReady;
+      if (my !== job) return;
+      if (alpha) buildClouds(g, alpha, geo.top, geo.horizon - 8);
+      paint();
+      // The ground loop, baked frame by frame between tasks; playback uses whatever is ready.
+      const ink = await inkReady;
+      if (!ink || !geo.tree || my !== job) return;
+      const row0 = (groundRow0 = Math.max(0, Math.floor(geo.crown / LINE)));
+      const horizonRow = Math.max(row0, skyRow1);
+      const cov = new Float32Array((g.rows - row0) * 4 * subW);
+      for (let k = 0; k < groundCount; k++) {
+        cov.fill(0);
+        addGround(g, ink, geo.tree, k / groundCount, cov, row0);
+        // The band's own runs are drawn only when the end of the page opens it (see reveal).
+        frames[k] = toItems(g, cov, row0, g.rows, { gain: GAIN, leveled: true, band });
+        // Which cells the palm inks above the horizon, so the sky stays behind it.
+        const cells = new Uint8Array((horizonRow - row0) * g.cols);
+        for (let r = row0; r < horizonRow; r++) {
+          for (let c = 0; c < g.cols; c++) {
+            let s = 0;
+            for (let i = 0; i < 8; i++) s += cov[((r - row0) * 4 + (i >> 1)) * subW + c * 2 + (i & 1)];
+            if (s > 0.08) cells[(r - row0) * g.cols + c] = 1;
+          }
         }
-      });
+        covered[k] = cells;
+        groundReady = k + 1;
+        if (k === 0) paint();
+        await nextTask();
+        if (my !== job) return;
+      }
+    }
 
-    // Astro may re-run; no React cleanup — page unload is enough.
-    // Keep refs so GC does not reclaim mid-play (rings hold bitmaps).
-    (host as HTMLDivElement & { __dither?: unknown }).__dither = {
-      cloud,
-      tree,
-      enableTree,
-      stop: () => {
-        cancelled = true;
-        stop();
-        document.removeEventListener('visibilitychange', onVis);
-        cloud.clear();
-        tree?.clear();
-      },
+    function paint() {
+      const g = grid;
+      if (!g || document.hidden) return;
+      const k = Math.min(Math.floor(t * GROUND_FPS) % groundCount, groundReady - 1);
+      const block = k >= 0 ? { row0: groundRow0, cells: occ[k] } : undefined;
+      composeSky(g, t);
+      g.ctx.clearRect(0, 0, g.W, g.H);
+      if (pal.dark) drawNight(g, t, block);
+      drawItems(g, toItems(g, sky, skyRow0, skyRow1, { gain: GAIN, leveled: true, block, lo: spanLo, hi: spanHi, band, dropBand: true }));
+      if (k >= 0) drawItems(g, ground[k], !groundOpen);
+    }
+
+    // Scene time only advances while the scene plays, so a hidden tab picks up where it left off.
+    let raf = 0;
+    let last = 0;
+    function tick(now: number) {
+      raf = requestAnimationFrame(tick);
+      if (now - last < 1000 / FPS - 2) return;
+      t += last ? Math.min(now - last, 100) / 1000 : 0;
+      last = now;
+      paint();
+    }
+    const sync = () => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+      if (!still && !document.hidden && wideMQ.matches && !reduceMQ.matches) raf = requestAnimationFrame(tick);
+      else paint();
     };
+
+    // Below the footer's last line the band opens (see --ground-mask), so the beach meets the
+    // left edge at the end of the page. Only pages with a ground track it.
+    if (!article) {
+      const line = document.querySelector('.site-footer p');
+      let queued = 0;
+      let shown = '';
+      const reveal = () => {
+        queued = 0;
+        const bottom = line ? line.getBoundingClientRect().bottom : Infinity;
+        const top = bottom < window.innerHeight * 2 ? `${Math.round(bottom + rem)}px` : '200vh';
+        if (top !== shown) host.style.setProperty('--ground-top', (shown = top));
+        const open = bottom + rem < window.innerHeight;
+        if (open !== groundOpen) {
+          groundOpen = open;
+          if (!raf) paint();
+        }
+      };
+      reveal();
+      window.addEventListener('scroll', () => (queued ||= requestAnimationFrame(reveal)), { passive: true });
+      window.addEventListener('resize', reveal);
+    }
+
+    onTheme.push(() => raf || paint());
+    void fontReady.then(() => {
+      void layout();
+      sync();
+      document.addEventListener('visibilitychange', sync);
+      reduceMQ.addEventListener?.('change', sync);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      window.addEventListener('resize', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const changed = !grid || host.clientWidth !== grid.W || host.clientHeight !== grid.H;
+          if (changed && wideMQ.matches) void layout();
+          sync();
+        }, 200);
+      });
+    });
   })();
 </script>

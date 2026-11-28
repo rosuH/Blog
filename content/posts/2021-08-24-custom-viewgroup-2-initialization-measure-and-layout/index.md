@@ -131,7 +131,7 @@ public static int getDefaultSize(int size, int measureSpec) {
 [LinearLayout]
 ```
 
-我们将重写 `ViewGroup_1` 的 `onMeasure` 方法，实现自定义测量过程。我们上文讲到过，`onMeasure(widthMeasureSpec, heightMeasureSpec)`的两个参数，是父布局对我们的要求。对于 `ViewGrou_1` 来说，XML 中标注是 `wrap_content`，但因为父布局 LinearLayout 的宽度为 $50dp$，所以最终  `ViewGrou_1` 的 `onMeasure` 收到的测量模式将是：`mode = AT_MOST`, `size = 50.dp`。
+我们将重写 `ViewGroup_1` 的 `onMeasure` 方法，实现自定义测量过程。我们上文讲到过，`onMeasure(widthMeasureSpec, heightMeasureSpec)`的两个参数，是父布局对我们的要求。对于 `ViewGrou_1` 来说，XML 中标注是 `wrap_content`，但因为父布局 LinearLayout 的宽度为 `50dp`，所以最终  `ViewGrou_1` 的 `onMeasure` 收到的测量模式将是：`mode = AT_MOST`, `size = 50.dp`。
 
 同样的，我们也需要处理自身与子 View 的尺寸关系。这个关系说难也不难，说简单也有点麻烦。Android 封装了一个样板方法，你可以直接看[源码](https://cs.android.com/android/platform/superproject/+/master:frameworks/base/core/java/android/view/ViewGroup.java;l=6979?q=ViewGroup.getChildMeasureSpec&sq=)，比我文字描述更加直白。
 该方法允许子 View 尽量无限制地去测量出最佳大小。所以我们在实现测量的时候，直接调用 `measureChildWithMargins` 方法即可。
@@ -153,13 +153,13 @@ public static int getDefaultSize(int size, int measureSpec) {
 [ViewGroup]
 ```
 
-在构建水平布局时，`CustomViewGroup` 宽度只有 $50dp$。三个 TextView 优先级相等。那么：
+在构建水平布局时，`CustomViewGroup` 宽度只有 `50dp`。三个 TextView 优先级相等。那么：
 
-- TextView_1 ：`CustomViewGroup` 已经被使用了 $0dp$，有 $50dp$ 的可用空间，最后只用了 $20dp$
+- TextView_1 ：`CustomViewGroup` 已经被使用了 `0dp`，有 `50dp` 的可用空间，最后只用了 `20dp`
     - `measureChildWithMargins(it, widthMeasureSpec, 0, heightMeasureSpec, heightUsed)`
-- TextView_2 ：`CustomViewGroup` 已经被使用了 $20dp$，可用空间有 $30dp$，但只用了 $20dp$
+- TextView_2 ：`CustomViewGroup` 已经被使用了 `20dp`，可用空间有 `30dp`，但只用了 `20dp`
     - `measureChildWithMargins(it, widthMeasureSpec, 20.dp, heightMeasureSpec, heightUsed)`
-- TextView_3：`CustomViewGroup` 已经被使用了 $40dp$；期望 $20dp$，但只有 $10dp$ 可用，所以只能用 $10dp$
+- TextView_3：`CustomViewGroup` 已经被使用了 `40dp`；期望 `20dp`，但只有 `10dp` 可用，所以只能用 `10dp`
     - `measureChildWithMargins(it, widthMeasureSpec, 40.dp, heightMeasureSpec, heightUsed)`
 
 一句话总结：**`widthUsed` 和 `heightUsed` 就是已经被使用的空间。如果剩下的控件是按剩余空间分配的，那么就需要传递这两个值以便计算；如果不是按剩余空间分配，那么这两个值就是 0**。

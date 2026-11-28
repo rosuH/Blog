@@ -4,23 +4,40 @@ import Layout from '../layouts/Layout.astro';
 import Bio from '../components/Bio.astro';
 import { getCollection, render } from 'astro:content';
 import { SITE, absoluteUrl } from '../utils/site-info';
+import { formatFullDate, getSeriesAdjacent } from '../utils/posts';
 
 export async function getStaticPaths() {
   const allPosts = await getCollection('blog', ({ data }) => !data.draft);
   const sorted = allPosts.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
-  return sorted.map((post, index) => ({
-    params: { slug: post.id },
-    props: {
-      post,
-      prevPost: sorted[index + 1] ?? null,
-      nextPost: sorted[index - 1] ?? null,
-    },
-  }));
+  return sorted.map((post, index) => {
+    const series = getSeriesAdjacent(post, sorted);
+    return {
+      params: { slug: post.id },
+      props: {
+        post,
+        prevPost: sorted[index + 1] ?? null,
+        nextPost: sorted[index - 1] ?? null,
+        seriesPrev: series.prev,
+        seriesNext: series.next,
+      },
+    };
+  });
 }
 
-const { post, prevPost, nextPost } = Astro.props;
+const { post, prevPost, nextPost, seriesPrev, seriesNext } = Astro.props;
 const { Content } = await render(post);
-const needsMath = /\$\$|\\\(|\\\[/.test(post.body ?? '');
+// Load KaTeX CSS only when the rendered body really contains KaTeX output. A
+// source regex cannot tell single-$ inline math ($2n$) from `$` in code, and
+// missing it printed every formula twice (MathML + HTML) on two posts.
+const needsMath = post.rendered?.html
+  ? post.rendered.html.includes('class="katex')
+  : /\$\$|\\\(|\\\[/.test(post.body ?? '');
+// One series link: the next part when there is one, otherwise the previous part.
+const seriesLink = seriesNext
+  ? { post: seriesNext, label: '同系列下一篇' }
+  : seriesPrev
+    ? { post: seriesPrev, label: '同系列上一篇' }
+    : null;
 const postUrl = absoluteUrl(`/${post.id}/`, Astro.site);
 const postDescription = post.data.description || post.data.excerpt || SITE.description;
 const personId = `${absoluteUrl('/', Astro.site)}#person`;
@@ -70,7 +87,6 @@ const articleStructuredData = {
 
   <article class="article-shell" itemscope itemtype="http://schema.org/BlogPosting">
     <header class="article-header" data-reveal="article-header">
-      <p class="article-kicker">文章</p>
       <h1 class="article-title" itemprop="headline">{post.data.title}</h1>
       <div class="article-meta">
         <time
@@ -78,11 +94,7 @@ const articleStructuredData = {
           datetime={post.data.date.toISOString()}
           itemprop="datePublished"
         >
-          {post.data.date.toLocaleDateString('zh-CN', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          })}
+          {formatFullDate(post.data.date)}
         </time>
         {(post.data.tags ?? []).length > 0 && (
           <div class="article-tags" role="list" aria-label="文章标签">
@@ -98,10 +110,17 @@ const articleStructuredData = {
       <Content />
     </section>
 
-    <footer class="article-footer">
-      <Bio compact={true} />
-    </footer>
+    <div class="article-end" aria-hidden="true">· · ·</div>
   </article>
+
+  {seriesLink && (
+    <nav class="series-nav" aria-label="系列导航">
+      <a href={`/${seriesLink.post.id}/`} class="series-link">
+        <span class="nav-label">{seriesLink.label}</span>
+        <span class="nav-title">{seriesLink.post.data.title}</span>
+      </a>
+    </nav>
+  )}
 
   {(prevPost || nextPost) && (
     <nav class="post-nav" aria-label="文章导航">
@@ -124,9 +143,20 @@ const articleStructuredData = {
     </nav>
   )}
 
+  <footer class="article-footer">
+    <Bio compact={true} />
+  </footer>
+
+  <nav class="article-more" aria-label="继续阅读">
+    <a href="/archive/">全部归档</a>
+    <span aria-hidden="true">·</span>
+    <a href="/rss.xml">RSS 订阅</a>
+  </nav>
+
   <div id="img-lightbox" class="img-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" aria-hidden="true" inert>
     <div class="img-lightbox__backdrop" data-lightbox-close role="button" tabindex="0" aria-label="关闭图片预览"></div>
-    <img class="img-lightbox__img" src="" alt="" tabindex="0" />
+    {/* No src while closed: open() sets it, cleanup() removes it. */}
+    <img class="img-lightbox__img" alt="" tabindex="0" />
   </div>
 </Layout>
 
@@ -169,7 +199,12 @@ const articleStructuredData = {
     function open(src: string, alt: string, sourceEl: HTMLElement, openedByPointer = false) {
       if (isOpen) return;
       activeSource = sourceEl;
-      lastFocused = document.activeElement as HTMLElement;
+      // Safari and synthetic clicks never focus the clicked button (activeElement
+      // stays <body>), so fall back to the zoom button that opened us.
+      const ae = document.activeElement;
+      lastFocused = ae instanceof HTMLElement && ae !== document.body
+        ? ae
+        : sourceEl.closest<HTMLElement>('.media-zoom');
       lbImg.src = src;
       lbImg.alt = alt;
       lightbox.classList.toggle('is-pointer-open', openedByPointer);
@@ -261,7 +296,7 @@ const articleStructuredData = {
       lastFocused?.focus();
       lastFocused = null;
       activeSource = null;
-      lbImg.src = '';
+      lbImg.removeAttribute('src');
       lbImg.alt = '';
       lbImg.style.transition = '';
       lbImg.style.transform = '';
@@ -271,11 +306,14 @@ const articleStructuredData = {
     lbImg.style.cursor = 'zoom-out';
     lbImg.addEventListener('click', close);
 
-    document.querySelectorAll<HTMLElement>('.media-figure:not(.livephoto) img').forEach((el) => {
-      el.style.cursor = 'zoom-in';
-      el.addEventListener('click', (event) => {
-        const target = el as HTMLImageElement;
-        open(target.currentSrc || target.src, target.alt, el, event.detail > 0);
+    // rehype-media wraps each standalone image in button.media-zoom, so Enter /
+    // Space open it too (keyboard clicks have event.detail === 0 and keep the
+    // focus ring). The img, not the button, is the geometry source for the zoom.
+    document.querySelectorAll<HTMLButtonElement>('.media-figure:not(.livephoto) .media-zoom').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        const img = button.querySelector('img');
+        if (!img) return;
+        open(img.currentSrc || img.src, img.alt, img, event.detail > 0);
       });
     });
 
@@ -327,6 +365,7 @@ const articleStructuredData = {
     const copyIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
     const checkIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 12 4 9"/></svg>`;
     const copiedLabel = '已复制';
+    const failedLabel = '复制失败';
 
     document.querySelectorAll<HTMLPreElement>('.prose pre').forEach((pre) => {
       const wrapper = document.createElement('div');
@@ -340,19 +379,28 @@ const articleStructuredData = {
       button.setAttribute('data-copied-label', copiedLabel);
       button.innerHTML = copyIcon;
 
+      let resetTimer = 0;
+      const reset = () => {
+        button.innerHTML = copyIcon;
+        button.classList.remove('copied', 'is-error');
+        button.setAttribute('data-copied-label', copiedLabel);
+      };
+
       button.addEventListener('click', async () => {
         const code = pre.querySelector('code');
+        window.clearTimeout(resetTimer);
+        reset();
         try {
           await navigator.clipboard.writeText(code?.innerText ?? '');
           button.innerHTML = checkIcon;
           button.classList.add('copied');
-          setTimeout(() => {
-            button.innerHTML = copyIcon;
-            button.classList.remove('copied');
-          }, 1500);
         } catch {
-          // Clipboard API unavailable or denied — fail silently
+          // Denied or blocked (e.g. no clipboard permission): say so instead of
+          // failing silently. The bubble reads 复制失败 in muted ink.
+          button.setAttribute('data-copied-label', failedLabel);
+          button.classList.add('copied', 'is-error');
         }
+        resetTimer = window.setTimeout(reset, 1500);
       });
 
       wrapper.appendChild(button);
@@ -368,6 +416,8 @@ const articleStructuredData = {
 
     headings.forEach((el, i) => {
       if (!el.id) el.id = `heading-${i}`;
+      // Focusable from script only, so a TOC jump can move focus to the heading.
+      (el as HTMLElement).tabIndex = -1;
     });
 
     // 构建共享的 TOC 列表 DOM
@@ -394,8 +444,9 @@ const articleStructuredData = {
     tocTitle.textContent = '目录';
     tocAside.appendChild(tocTitle);
     tocAside.appendChild(tocList.cloneNode(true));
-    const article = document.querySelector('.article-shell');
-    article?.appendChild(tocAside);
+    // Fixed-position, so DOM placement does not move it visually; placing it
+    // between the header and the prose puts it right after the title in tab order.
+    prose.parentNode?.insertBefore(tocAside, prose);
 
     // 移动端 TOC 面板
     const tocMobile = document.createElement('div');
@@ -441,7 +492,9 @@ const articleStructuredData = {
     let tocLastFocused: HTMLElement | null = null;
 
     tocTrigger.addEventListener('click', () => {
-      tocLastFocused = document.activeElement as HTMLElement;
+      // Safari and synthetic clicks leave activeElement on <body>; restore to the trigger then.
+      const ae = document.activeElement;
+      tocLastFocused = ae instanceof HTMLElement && ae !== document.body ? ae : tocTrigger;
       tocMobile.classList.add('is-open');
       tocMobile.removeAttribute('inert');
       tocMobile.setAttribute('aria-hidden', 'false');
@@ -510,10 +563,16 @@ const articleStructuredData = {
       // 关闭移动端面板
       closeMobileToc();
 
+      // 地址栏同步锚点（可分享、可回退定位），滚动结束后把焦点交给标题，
+      // 键盘和读屏用户从这里继续往下读。
+      history.replaceState(null, '', `#${id}`);
+      const focusHeading = () => heading.focus({ preventScroll: true });
+
       const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       if (prefersReducedMotion) {
         window.scrollTo(0, heading.offsetTop - 12);
+        focusHeading();
         return;
       }
 
@@ -533,6 +592,7 @@ const articleStructuredData = {
           requestAnimationFrame(step);
         } else {
           window.scrollTo(0, targetY);
+          focusHeading();
         }
       }
       requestAnimationFrame(step);
@@ -637,26 +697,19 @@ const articleStructuredData = {
     animation: article-settle-in 420ms var(--ease-quiet) both;
   }
 
-  .article-kicker {
-    margin: 0;
-    color: var(--fg-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-
   .article-title {
     margin: 0;
-    font-size: 3.35rem;
+    font-size: 2.6rem;
     font-weight: 700;
     font-family: var(--font-display);
     letter-spacing: 0;
     line-height: 1.05;
     text-wrap: balance;
-    overflow-wrap: anywhere;
+    /* 中文按词换行：只在空格和标点处断开，不再拆成「总 / 结」 */
+    word-break: keep-all;
+    /* 兜底：整段没有空格和标点、一行放不下时才断开（例如 390px 下的
+       「如何判断萤石云视频是否可以播放」），否则页面会横向溢出 */
+    overflow-wrap: break-word;
   }
 
   .article-meta {
@@ -669,8 +722,9 @@ const articleStructuredData = {
   }
 
   .article-date {
-    font-family: var(--font-serif);
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
     color: var(--fg-muted);
   }
 
@@ -680,16 +734,70 @@ const articleStructuredData = {
     gap: 0.75rem;
   }
 
-  /* 标签：不做胶囊，只是琥珀色的 mono 小字 */
+  /* 标签：不做胶囊，只是 mono 小字；标签不可点，琥珀色只留给链接 */
   .article-tag {
-    color: var(--sun);
+    color: var(--fg-muted);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     line-height: 1.5;
   }
 
+  /* 文末：收尾标记 → 同系列 → 上一篇/下一篇 → 作者 → 全部归档 · RSS 订阅 */
+  .article-end {
+    margin-top: 3rem;
+    color: var(--fg-subtle);
+    font-size: var(--text-sm);
+    line-height: 1;
+    letter-spacing: 0.6em;
+    /* letter-spacing 也加在最后一个点后面；首行缩进同样的量，三个点才真正居中 */
+    text-indent: 0.6em;
+    text-align: center;
+  }
+
+  .series-nav,
+  .article-footer,
+  .article-more {
+    max-width: var(--content-width);
+    margin-inline: auto;
+  }
+
+  .series-nav {
+    margin-top: 2.5rem;
+  }
+
   .article-footer {
-    margin-top: 3.5rem;
+    margin-top: 3rem;
+  }
+
+  .article-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.6rem;
+    margin-top: 0.5rem;
+    color: var(--fg-subtle);
+    font-size: var(--text-sm);
+  }
+
+  /* 不在 .prose 里，所以单独给出全站的正文链接样式：1px 琥珀下划线 */
+  .article-more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--sun);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+    text-decoration-color: color-mix(in oklab, var(--sun) 45%, transparent);
+    transition:
+      color var(--duration-fast) ease,
+      text-decoration-color var(--duration-fast) ease;
+  }
+
+  .article-more a:hover,
+  .article-more a:focus-visible {
+    color: var(--sun-strong);
+    text-decoration-color: var(--sun);
   }
 
   .post-nav {
@@ -700,6 +808,7 @@ const articleStructuredData = {
     margin: 2.5rem auto 0;
   }
 
+  .series-link,
   .nav-prev,
   .nav-next {
     display: grid;
@@ -742,14 +851,17 @@ const articleStructuredData = {
       text-shadow var(--duration-fast) ease;
   }
 
+  .series-link:hover .nav-title,
   .nav-prev:hover .nav-title,
   .nav-next:hover .nav-title,
+  .series-link:focus-visible .nav-title,
   .nav-prev:focus-visible .nav-title,
   .nav-next:focus-visible .nav-title {
     transform: translateY(-2px);
     text-shadow: var(--lift-shadow-text);
   }
 
+  .series-link:active .nav-title,
   .nav-prev:active .nav-title,
   .nav-next:active .nav-title {
     transform: translateY(0);
@@ -769,7 +881,7 @@ const articleStructuredData = {
 
   @media (max-width: 900px) {
     .article-title {
-      font-size: 2.55rem;
+      font-size: 2.3rem;
     }
   }
 
@@ -841,14 +953,15 @@ const articleStructuredData = {
     outline: none;
   }
 
+  /* 手机上把边距压到最小，大图才比正文里的图明显更大 */
   @media (max-width: 640px) {
     .img-lightbox {
-      padding: 0.75rem;
+      padding: 0.25rem;
     }
 
     .img-lightbox__img {
-      max-width: calc(100vw - 1.5rem);
-      max-height: calc(100vh - 1.5rem);
+      max-width: calc(100vw - 0.5rem);
+      max-height: calc(100dvh - 0.5rem);
     }
   }
 
@@ -857,12 +970,15 @@ const articleStructuredData = {
       animation: none;
     }
 
-    .nav-title {
+    .nav-title,
+    .article-more a {
       transition: none;
     }
 
+    .series-link:hover .nav-title,
     .nav-prev:hover .nav-title,
     .nav-next:hover .nav-title,
+    .series-link:focus-visible .nav-title,
     .nav-prev:focus-visible .nav-title,
     .nav-next:focus-visible .nav-title {
       transform: none;

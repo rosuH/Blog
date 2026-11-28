@@ -119,7 +119,7 @@ CloudFlare 是不是很赞啊？下面再介绍一个 CloudFlare 的功能：
 
 比如我想要访问主域名 `rosuh.me` 的时候直接跳转到我的博客，那么我可以添加一个规则如下：
 
-![page rules](https://img.ioioi.top/blog-img/170044210.png)
+![主域名跳转到博客的 Page Rules 规则](https://img.ioioi.top/blog-img/170044210.png)
 
 这样就可以直接跳转到我的博客啦。
 

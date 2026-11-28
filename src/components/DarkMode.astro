@@ -1,17 +1,18 @@
 ---
 // src/components/DarkMode.astro
-// Flat control + Bayer-dither pixel icons (matches cloud/tree scene language).
+// Tri-state theme control: 浅色 → 深色 → 跟随系统. Flat control + Bayer-dither pixel
+// icons (matches cloud/tree scene language); the glyph shows the current mode.
 ---
 
 <button
   id="theme-toggle"
-  aria-label="切换明暗主题"
   class="theme-toggle"
   type="button"
-  data-label-light="切换到浅色模式"
-  data-label-dark="切换到深色模式"
+  data-theme-mode="system"
+  aria-label="主题：跟随系统，点按切换到浅色"
+  title="主题：跟随系统，点按切换到浅色"
 >
-  <!-- Sun: shown in dark mode (click to go light). 16×16 pixel dither disc + rays. -->
+  <!-- Sun: 浅色. 16×16 pixel dither disc + rays. -->
   <svg
     class="sun-icon"
     width="16"
@@ -49,7 +50,7 @@
     <rect x="5" y="10" width="2" height="2" />
     <rect x="9" y="10" width="2" height="2" />
   </svg>
-  <!-- Moon: shown in light mode (click to go dark). Crescent via dither pixels. -->
+  <!-- Moon: 深色. Crescent via dither pixels. -->
   <svg
     class="moon-icon"
     width="16"
@@ -87,6 +88,37 @@
     <rect x="10" y="6" width="2" height="2" />
     <rect x="10" y="8" width="2" height="2" />
     <rect x="9" y="10" width="2" height="2" />
+  </svg>
+  <!-- Half sun / half moon: 跟随系统. Left: rays + half disc; right: crescent. -->
+  <svg
+    class="system-icon"
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="currentColor"
+    shape-rendering="crispEdges"
+    aria-hidden="true"
+  >
+    <!-- sun half: rays on the left -->
+    <rect x="4" y="2" width="2" height="2" />
+    <rect x="2" y="7" width="2" height="2" />
+    <rect x="4" y="12" width="2" height="2" />
+    <!-- sun half: left half of the disc -->
+    <rect x="8" y="4" width="2" height="2" />
+    <rect x="7" y="5" width="2" height="2" />
+    <rect x="6" y="6" width="2" height="2" />
+    <rect x="8" y="6" width="2" height="2" />
+    <rect x="6" y="8" width="2" height="2" />
+    <rect x="8" y="8" width="2" height="2" />
+    <rect x="7" y="9" width="2" height="2" />
+    <rect x="8" y="10" width="2" height="2" />
+    <!-- moon half: crescent hugging the right edge -->
+    <rect x="10" y="4" width="2" height="2" />
+    <rect x="11" y="5" width="2" height="2" />
+    <rect x="12" y="6" width="2" height="2" />
+    <rect x="12" y="8" width="2" height="2" />
+    <rect x="11" y="9" width="2" height="2" />
+    <rect x="10" y="10" width="2" height="2" />
   </svg>
 </button>
 
@@ -129,7 +161,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    background: color-mix(in srgb, var(--sun) 16%, transparent);
     opacity: 0;
     transform: scale(0.9);
     transition:
@@ -143,33 +175,31 @@
   }
 
   .sun-icon,
-  .moon-icon {
+  .moon-icon,
+  .system-icon {
     position: absolute;
     z-index: 1;
     width: 1rem;
     height: 1rem;
     image-rendering: pixelated;
+    opacity: 0;
+    transform: rotate(-8deg) scale(0.9);
     transition:
       opacity var(--duration-fast) ease,
       transform var(--duration-quiet) var(--ease-quiet);
   }
 
-  .sun-icon {
-    opacity: 0;
-    transform: rotate(-8deg) scale(0.9);
-  }
-
-  .moon-icon {
+  /* One glyph: the current mode. Layout's init script sets <html data-theme-mode> for a
+     stored choice before first paint, so nothing swaps on load; no mode = 跟随系统. */
+  .system-icon,
+  :global(html[data-theme-mode='light']) .sun-icon,
+  :global(html[data-theme-mode='dark']) .moon-icon {
     opacity: 1;
-    transform: rotate(0deg) scale(1);
+    transform: none;
   }
 
-  :global(.dark) .sun-icon {
-    opacity: 1;
-    transform: rotate(0deg) scale(1);
-  }
-
-  :global(.dark) .moon-icon {
+  :global(html[data-theme-mode='light']) .system-icon,
+  :global(html[data-theme-mode='dark']) .system-icon {
     opacity: 0;
     transform: rotate(8deg) scale(0.9);
   }
@@ -177,39 +207,71 @@
   @media (prefers-reduced-motion: reduce) {
     .theme-toggle::after,
     .sun-icon,
-    .moon-icon {
+    .moon-icon,
+    .system-icon {
       transition: none;
     }
   }
 </style>
 
 <script>
-  const toggle = document.getElementById('theme-toggle');
-  const applyThemeLabel = (isDark) => {
-    if (!toggle) return;
-    const nextLabel = isDark
-      ? toggle.dataset.labelLight ?? '切换到浅色模式'
-      : toggle.dataset.labelDark ?? '切换到深色模式';
+  type Mode = 'light' | 'dark' | 'system';
 
-    toggle.setAttribute('aria-label', nextLabel);
-    toggle.setAttribute('title', nextLabel);
-    toggle.setAttribute('aria-pressed', String(isDark));
+  const NEXT: Record<Mode, Mode> = { light: 'dark', dark: 'system', system: 'light' };
+  const NAME: Record<Mode, string> = { light: '浅色', dark: '深色', system: '跟随系统' };
+
+  const root = document.documentElement;
+  const toggle = document.getElementById('theme-toggle');
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+  const readMode = (): Mode => {
+    try {
+      const stored = localStorage.getItem('theme');
+      return stored === 'light' || stored === 'dark' ? stored : 'system';
+    } catch {
+      return 'system';
+    }
   };
 
-  const isDark = document.documentElement.classList.contains('dark');
-  applyThemeLabel(isDark);
+  let mode = readMode();
+
+  const showMode = () => {
+    const label = `主题：${NAME[mode]}，点按切换到${NAME[NEXT[mode]]}`;
+    root.dataset.themeMode = mode;
+    if (!toggle) return;
+    toggle.dataset.themeMode = mode;
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('title', label);
+  };
+
+  // CSS owns the page background (incl. morning/dusk paper): clear the init script's
+  // inline bridge value, never write a color literal here.
+  const applyTheme = () => {
+    const isDark = mode === 'system' ? systemDark.matches : mode === 'dark';
+    root.classList.toggle('dark', isDark);
+    root.dataset.theme = isDark ? 'dark' : 'light';
+    root.style.colorScheme = isDark ? 'dark' : 'light';
+    root.style.backgroundColor = '';
+  };
+
+  showMode();
+
+  systemDark.addEventListener('change', () => {
+    if (mode === 'system') applyTheme();
+  });
 
   toggle?.addEventListener('click', () => {
-    const root = document.documentElement;
+    mode = NEXT[mode];
+    try {
+      if (mode === 'system') localStorage.removeItem('theme');
+      else localStorage.setItem('theme', mode);
+    } catch {
+      // Storage blocked: the choice still applies to this page view.
+    }
+
     root.classList.add('theme-animating');
-    const nextIsDark = root.classList.toggle('dark');
-    root.dataset.theme = nextIsDark ? 'dark' : 'light';
-    root.style.colorScheme = nextIsDark ? 'dark' : 'light';
-    root.style.backgroundColor = nextIsDark
-      ? 'oklch(18.5% 0.012 252)'
-      : 'oklch(98% 0.006 85)';
-    localStorage.setItem('theme', nextIsDark ? 'dark' : 'light');
-    applyThemeLabel(nextIsDark);
+    applyTheme();
+    showMode();
 
     toggle.classList.remove('is-toggling');
     void toggle.offsetWidth;

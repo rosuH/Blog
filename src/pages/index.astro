@@ -134,6 +134,11 @@ const homeStructuredData = [
     font-style: normal;
   }
 
+  /* Rows stay near the reading measure so a title and its date read as one line at wide screens */
+  .home-section {
+    max-width: 38rem;
+  }
+
   .home-section + .home-section {
     margin-top: 2.75rem;
   }
@@ -150,7 +155,7 @@ const homeStructuredData = [
     color: var(--fg-muted);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: 400;
     letter-spacing: 0.14em;
   }
 
@@ -206,9 +211,9 @@ const homeStructuredData = [
   }
 
   /* 首页归档入口里的年份：小号衬线数字 */
-  .archive-entry .archive-year {
+  .archive-entry :global(.archive-year) {
     font-size: var(--text-base);
-    font-weight: 550;
+    font-weight: 600;
   }
 
   @keyframes home-settle {

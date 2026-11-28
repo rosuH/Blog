@@ -2,6 +2,7 @@
 // src/components/Bio.astro
 import { getImage } from 'astro:assets';
 import profilePic from '../images/profile-pic.png';
+import { SITE } from '../utils/site-info';
 
 interface Props {
   compact?: boolean;
@@ -20,6 +21,8 @@ const avatar = await getImage({
   format: 'webp',
   quality: 100,
 });
+// Home avatar is above the fold (eager + high priority); the compact one closes an
+// article, far below the fold (lazy, default priority).
 ---
 
 <div class:list={['bio', { 'bio--compact': compact }]}>
@@ -29,33 +32,21 @@ const avatar = await getImage({
     height={display}
     alt="rosu"
     class="bio-avatar"
-    loading="eager"
+    loading={compact ? 'lazy' : 'eager'}
     decoding="async"
-    fetchpriority="high"
+    fetchpriority={compact ? undefined : 'high'}
   />
   <div class="bio-copy">
     <p class="bio-line">
       <span class="bio-name">rosu</span>
     </p>
+    <p class="bio-desc">{SITE.description}</p>
     <nav class="bio-links" aria-label="作者链接">
-      <a href="https://rosuh.me" aria-label="站点" title="站点" class="bio-link">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"/>
-          <path d="M3 12h18"/>
-          <path d="M12 3a14 14 0 0 1 0 18"/>
-          <path d="M12 3a14 14 0 0 0 0 18"/>
-        </svg>
-      </a>
-      <a href="https://github.com/rosuH" aria-label="GitHub" title="GitHub" class="bio-link">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 .6A12 12 0 0 0 8.2 24c.6.1.8-.2.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.8 1.2 1.8 1.2 1 1.7 2.6 1.2 3.3.9.1-.7.4-1.2.7-1.5-2.7-.3-5.5-1.3-5.5-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.4.1-3 0 0 1-.3 3.2 1.2a10.8 10.8 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.7.1 3 .8.8 1.2 1.8 1.2 3.1 0 4.4-2.8 5.4-5.5 5.7.4.3.8 1 .8 2v3c0 .3.2.7.8.6A12 12 0 0 0 12 .6Z"/>
-        </svg>
-      </a>
-      <a href="https://twitter.com/rosu_h" aria-label="X" title="X" class="bio-link">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M18.2 2.25h3.2l-7 8 8.2 11.5h-6.4l-4.8-6.5-5.7 6.5H2.5l7.5-8.6L2 2.25h6.5l4.3 5.8 5.4-5.8Z"/>
-        </svg>
-      </a>
+      <a href={SITE.author.url} class="bio-link">主页</a>
+      <span class="bio-sep" aria-hidden="true">·</span>
+      <a href={SITE.author.github} class="bio-link">GitHub</a>
+      <span class="bio-sep" aria-hidden="true">·</span>
+      <a href={SITE.author.x} class="bio-link">X</a>
     </nav>
   </div>
 </div>
@@ -63,7 +54,7 @@ const avatar = await getImage({
 <style>
   .bio {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 1rem;
     margin-bottom: 0.875rem;
   }
@@ -102,19 +93,13 @@ const avatar = await getImage({
 
   .bio-copy {
     min-width: 0;
-    flex: 0 1 auto;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.625rem;
+    display: grid;
+    justify-items: start;
   }
 
   .bio-line {
     margin: 0;
     min-width: 0;
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
   }
 
   .bio-name {
@@ -123,61 +108,45 @@ const avatar = await getImage({
     letter-spacing: 0;
   }
 
+  .bio-desc {
+    margin: 0.125rem 0 0;
+    color: var(--fg-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* Pulled left by the link padding so the first label lines up with the name above. */
   .bio-links {
-    margin-left: 0.2rem;
-    display: inline-flex;
+    margin-left: -0.5rem;
+    display: flex;
     flex-wrap: wrap;
-    gap: 0.125rem;
     align-items: center;
   }
 
+  /* 44px targets. Equal inline padding keeps the gaps around each · even; min-width
+     only pads a short label on its trailing side (X is last), where the slack is invisible. */
   .bio-link {
     min-height: 2.75rem;
     min-width: 2.75rem;
-    display: inline-grid;
-    place-items: center;
+    display: inline-flex;
     align-items: center;
+    padding: 0 0.5rem;
     color: color-mix(in oklab, var(--fg-muted) 76%, var(--fg));
+    font-size: var(--text-sm);
     text-decoration: none;
     transition:
       color var(--duration-fast) ease,
       transform var(--duration-fast) var(--ease-quiet);
   }
 
-  .bio-link:hover {
+  .bio-link:hover,
+  .bio-link:focus-visible {
     color: var(--sun);
     transform: translateY(-2px);
   }
 
-  .bio-link svg {
-    display: block;
-    width: 0.82rem;
-    height: 0.82rem;
-  }
-
-  .bio--compact .bio-copy {
-    gap: 0.125rem 0.4rem;
-  }
-
-  .bio--compact .bio-link {
-    min-height: 2.75rem;
-    min-width: 2.75rem;
-  }
-
-  @media (max-width: 560px) {
-    .bio {
-      align-items: flex-start;
-      gap: 0.875rem;
-    }
-
-    .bio-copy {
-      display: grid;
-      gap: 0.2rem;
-    }
-
-    .bio-links {
-      margin-left: 0;
-    }
+  .bio-sep {
+    color: var(--fg-subtle);
+    font-size: var(--text-sm);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -187,7 +156,8 @@ const avatar = await getImage({
     }
 
     .bio-avatar:hover,
-    .bio-link:hover {
+    .bio-link:hover,
+    .bio-link:focus-visible {
       transform: none;
     }
   }

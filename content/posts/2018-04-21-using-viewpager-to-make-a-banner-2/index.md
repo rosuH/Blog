@@ -59,7 +59,7 @@ description: "本文是系列文章第二篇，这一次我们开始来造轮子
 
 我们把第一个展示的页面设置为 500，那用户需要滑动 499 才会到头。
 
-![pic](https://img.ioioi.top/wiki/2018-04-21_10-22-02.png)
+![1000 个页面对应 5 个实际页面的示意图](https://img.ioioi.top/wiki/2018-04-21_10-22-02.png)
 
 ### 这样性能会不会很差？
 
@@ -157,7 +157,7 @@ mViewPager.setCurrentItem(START_POSITION);
 
 这样我们的循环滚动就完成了~快试试看吧。
 
-![pic](https://img.ioioi.top/wiki/unlimited-circle.gif)
+![ViewPager 无限循环滚动效果](https://img.ioioi.top/wiki/unlimited-circle.gif)
 
 # 2. 页面指示器
 
@@ -356,7 +356,7 @@ public void onPageSelected(int position) {
 
 按照道理，现在应该就可以了。
 
-![indicator](https://img.ioioi.top/wiki/indicator.gif)
+![页面指示器随滑动切换的效果](https://img.ioioi.top/wiki/indicator.gif)
 
 # 3. 定时播放
 
@@ -449,7 +449,7 @@ mViewPager.setAdapter(...)
 然后稍微修改一下布局。（在此不列出，可以到代码仓库自己看一下）。
 下面是效果：
 
-![transformer](https://img.ioioi.top/wiki/transformer.gif)
+![自定义 PageTransformer 的切换动画效果](https://img.ioioi.top/wiki/transformer.gif)
 
 # 结语
 
@@ -469,4 +469,4 @@ mViewPager.setAdapter(...)
 - [Android实现真正的ViewPager【平滑过渡】...](https://blog.csdn.net/zhengxiaoyao0716/article/details/48805703)
 - [Android ViewPager 无限循环左右滑动（可自动） 实现](https://blog.csdn.net/u012760183/article/details/52230786)
 
-![cat](https://img.ioioi.top/wiki/loadcat.gif)
+![](https://img.ioioi.top/wiki/loadcat.gif)

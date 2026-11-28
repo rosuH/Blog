@@ -1,4 +1,4 @@
-// src/content/config.ts
+// src/content.config.ts
 // Astro Content Collections Schema 定义
 // 支持多种 frontmatter 格式，与 Gatsby 保持兼容
 
@@ -10,13 +10,13 @@ import { glob } from 'astro/loaders';
 const blog = defineCollection({
   // 指向原 Gatsby 内容目录
   loader: glob({
-    pattern: '**/*.{md,mdx}',
+    pattern: '**/*.md',
     base: './content/posts',
     // 自定义 ID 生成，保持与 Gatsby 一致的 URL
     generateId: ({ entry, data }) => {
       // 优先级：filename > slug > 文件名
-      const id = data.filename || data.slug || entry.replace(/\/index\.mdx?$/, '').split('/').pop();
-      return id?.replace(/\.mdx?$/, '') || entry;
+      const id = String(data.filename || data.slug || entry.replace(/\/index\.md$/, '').split('/').pop() || '');
+      return id.replace(/\.md$/, '') || entry;
     },
   }),
 

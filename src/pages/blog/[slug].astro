@@ -1,6 +1,7 @@
 ---
 // src/pages/blog/[slug].astro
 // 兼容旧迁移版本中的 /blog/{slug}/ 链接，统一跳转到 SEO 主路由 /{slug}/
+// 跳转页带站点纸色/墨色字面量，暗色系统的读者不会先闪一下白。
 import { getCollection } from 'astro:content';
 
 // 生成静态路径
@@ -21,10 +22,17 @@ const canonical = new URL(destination, Astro.site ?? 'https://blog.rosuh.me').to
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="noindex,follow" />
     <link rel="canonical" href={canonical} />
     <meta http-equiv="refresh" content={`0;url=${destination}`} />
     <title>页面跳转中…</title>
+    <style is:inline>
+      :root { background: oklch(98% 0.006 85); }
+      @media (prefers-color-scheme: dark) { :root { background: oklch(18.5% 0.012 252); color-scheme: dark; } }
+      body { font-family: system-ui; color: oklch(20% 0.015 250); }
+      @media (prefers-color-scheme: dark) { body { color: oklch(95% 0.007 88); } }
+    </style>
   </head>
   <body>
     <p>

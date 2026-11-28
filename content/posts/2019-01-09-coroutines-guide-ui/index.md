@@ -63,7 +63,7 @@ categories:
 
 这个基础的 JavaFx 示例程序由一个名为`hello`并使用`Hello World!`进行初始化的文本标签以及一个名为`fab`的桃红色的位于右下角的原型按钮组成。
 
-![ui-example-javafx](https://i.loli.net/2019/01/09/5c34cb074b9de.png)
+![JavaFx 示例：文字标签和右下角的桃红色圆形按钮](https://i.loli.net/2019/01/09/5c34cb074b9de.png)
 
 JavaFx 的 `start`函数将会调用`setup`函数，并将`hello`和`fab`这两个节点的引用作为参数传递给 `setup` 函数。`setup` 函数是本指南中存放各种代码的地方：
 
@@ -87,7 +87,7 @@ fun setup(hello:Text, fab: Circle) {
 
 在 Android Studio 2.3 中，您会得到下面的类似的应用程序界面：
 
-![ui-example-android](https://i.loli.net/2019/01/09/5c34cb1ef0bda.png)
+![Android 示例应用界面，右下角是桃红色浮动按钮](https://i.loli.net/2019/01/09/5c34cb1ef0bda.png)
 
 到`context_main.xml`文件中，为您的`TextView`分配`hello`的资源 ID，然后使用`Hello World!`来初始化它。
 

@@ -19,6 +19,11 @@ after(async () => {
   execFileSync('npm', ['run', 'build', '--', '--force'], { stdio: 'pipe' });
 });
 
+// Plain raster figures (class exactly "media-figure"), one markup string per figure.
+function plainFigures(html) {
+  return [...html.matchAll(/<figure class="media-figure">[\s\S]*?<\/figure>/g)].map((match) => match[0]);
+}
+
 test('HEIC reference is replaced with <picture> + AVIF/WebP/JPEG sources', async () => {
   const html = await readFile(post.articleHtmlPath, 'utf8');
   // Original .heic URL should NOT appear as an <img src>
@@ -29,9 +34,13 @@ test('HEIC reference is replaced with <picture> + AVIF/WebP/JPEG sources', async
   assert.match(html, /<img[^>]+src="\/_media\/[a-f0-9]{16}-v\d+\/img-\d+w\.jpg"[^>]+width="\d+"[^>]+height="\d+"/);
 });
 
-test('HEIC reference renders as generated figure with caption from alt text', async () => {
+test('HEIC reference renders as a zoomable generated figure; a filename-like alt prints no caption', async () => {
   const html = await readFile(post.articleHtmlPath, 'utf8');
-  assert.match(html, /<figure[^>]+class="media-figure media-figure--generated"[\s\S]*<picture>[\s\S]*<figcaption>sample-heic<\/figcaption>[\s\S]*<\/figure>/);
+  const figure = html.match(/<figure[^>]*class="media-figure media-figure--generated"[^>]*>[\s\S]*?<\/figure>/)?.[0];
+  assert.ok(figure, 'standalone HEIC should render as a generated media figure');
+  // The picture sits inside the lightbox button; 'sample-heic' is a bare token, so it stays alt-only
+  assert.match(figure, /^<figure[^>]*><button type="button" class="media-zoom" aria-label="查看大图"><picture>[\s\S]*<\/picture><\/button><\/figure>$/);
+  assert.doesNotMatch(figure, /<figcaption\b/);
   assert.match(html, /<img[^>]+alt="sample-heic"/);
 });
 
@@ -41,7 +50,8 @@ test('Inline HEIC renders as phrasing-safe picture without figure caption', asyn
   assert.ok(paragraph, 'inline HEIC paragraph should preserve surrounding text');
   assert.match(paragraph, /<picture>[\s\S]*<img[^>]+alt="inline-heic"/);
   assert.doesNotMatch(paragraph, /<figure/);
-  assert.doesNotMatch(paragraph, /<figcaption>/);
+  assert.doesNotMatch(paragraph, /<figcaption\b/);
+  assert.doesNotMatch(paragraph, /media-zoom/);
 });
 
 test('Test post does NOT (yet) render as Live Photo (no .mov pair)', async () => {
@@ -60,18 +70,20 @@ test('Non-HEIC images still get loading=lazy and decoding=async', async () => {
   assert.match(html, /<img[^>]+alt="sample-png"[^>]+loading="lazy"[^>]+decoding="async"|<img[^>]+alt="sample-png"[^>]+decoding="async"[^>]+loading="lazy"/);
 });
 
-test('Standalone PNG renders as figure with caption from alt text', async () => {
+test('Standalone PNG renders as a zoomable figure; a bare-token alt stays on the img without a caption', async () => {
   const html = await readFile(post.articleHtmlPath, 'utf8');
-  assert.match(html, /<figure[^>]+class="media-figure"[\s\S]*<img[^>]+alt="sample-png"[\s\S]*<figcaption>sample-png<\/figcaption>[\s\S]*<\/figure>/);
+  const figure = plainFigures(html).find((markup) => markup.includes('alt="sample-png"'));
+  assert.ok(figure, 'standalone PNG should render as a media figure');
+  assert.match(figure, /^<figure class="media-figure"><button type="button" class="media-zoom" aria-label="查看大图"><picture>[\s\S]*<img[^>]+alt="sample-png"[\s\S]*<\/picture><\/button><\/figure>$/);
+  assert.doesNotMatch(figure, /<figcaption\b/);
 });
 
-test('Standalone empty-alt PNG renders as figure without caption', async () => {
+test('Standalone empty-alt PNG renders as a zoomable figure without caption', async () => {
   const html = await readFile(post.articleHtmlPath, 'utf8');
-  const emptyAltFigure = [...html.matchAll(/<figure[^>]+class="media-figure"[\s\S]*?<\/figure>/g)]
-    .map((match) => match[0])
-    .find((figure) => !figure.includes('<figcaption>'));
-  assert.ok(emptyAltFigure, 'empty-alt standalone PNG should render as a media figure');
-  assert.doesNotMatch(emptyAltFigure, /<figcaption>/);
+  const figure = plainFigures(html).find((markup) => /<img[^>]+alt=""/.test(markup));
+  assert.ok(figure, 'empty-alt standalone PNG should render as a media figure');
+  assert.match(figure, /<button type="button" class="media-zoom" aria-label="查看大图"><picture>/);
+  assert.doesNotMatch(figure, /<figcaption\b/);
 });
 
 test('Linked PNG remains linked and is not promoted to a figure', async () => {
@@ -107,15 +119,16 @@ test('When a same-basename .mov exists, output renders as Live Photo', async () 
     assert.match(html, /<source[^>]+type="video\/mp4; codecs=&#x22;hvc1&#x22;"|<source[^>]+codecs="hvc1"/);
     assert.match(html, /<source[^>]+\.h264\.mp4[^>]*type="video\/mp4"|<source[^>]+type="video\/mp4"[^>]+\.h264\.mp4/);
     assert.match(html, /<button[^>]+class="livephoto-badge"/);
-    assert.match(html, /<figcaption>sample-heic<\/figcaption>/);
     const figure = html.match(/<figure[^>]+class="livephoto media-figure media-figure--livephoto media-figure--portrait"[\s\S]*?<\/figure>/)?.[0];
     assert.ok(figure, 'Live Photo figure should expose the livephoto media-figure modifier classes');
-    assert.match(figure, /<div[^>]+class="livephoto-frame"[^>]*>[\s\S]*<picture>[\s\S]*<video[^>]+class="livephoto-video"[\s\S]*<button[^>]+class="livephoto-badge"[\s\S]*<\/div>\s*<figcaption>sample-heic<\/figcaption>/);
+    // No zoom button (the LIVE badge is its control) and no caption for a bare-token alt: the frame closes the figure
+    assert.match(figure, /<div[^>]+class="livephoto-frame"[^>]*>[\s\S]*<picture>[\s\S]*<video[^>]+class="livephoto-video"[\s\S]*<button[^>]+class="livephoto-badge"[\s\S]*<\/div>\s*<\/figure>$/);
+    assert.doesNotMatch(figure, /media-zoom|<figcaption\b/);
     const paragraph = html.match(/<p>Inline HEIC before [\s\S]*? after\.<\/p>/)?.[0];
     assert.ok(paragraph, 'inline Live Photo paragraph should preserve surrounding text');
     assert.match(paragraph, /<picture>[\s\S]*<img[^>]+alt="inline-heic"/);
     assert.doesNotMatch(paragraph, /<figure/);
-    assert.doesNotMatch(paragraph, /<figcaption>/);
+    assert.doesNotMatch(paragraph, /<figcaption\b/);
   } finally {
     const { unlink } = await import('node:fs/promises');
     await unlink(`${post.dir}/sample.mov`);

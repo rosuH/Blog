@@ -6,30 +6,30 @@ date: 2026-04-25
 
 **我关掉了 GitHub Copilot 自动补全**
 
-![vs-code-copilot-settings](intro-vscode-copilot-settings.png)
+![Copilot 快捷设置，自动补全已全部关闭](intro-vscode-copilot-settings.png)
 
 **发现 vscode 字体有点丑，打开了 GitHub 准备下载字体。强烈推荐 Monaspace Neon NF**
 
-![vs-code-fonts](intro-vscode-fonts.png)
+![编辑器中这篇文章的 front matter 字体效果](intro-vscode-fonts.png)
 
 
 **打开了QQ 音乐，发现切换地区后听不了，于是打开了 Apple Music（有家庭订阅，感谢家人们）**
 
-![Apple-Music](intro-apple-music.png)
+![Mac 上的 Apple Music 主页](intro-apple-music.png)
 
 
 **泡了一杯绿茶。茶是太太之前去成都旅游的时候带给我的。茶壶是昨晚在 Nitori 买的，咖啡杯也是，非常好看！**
 
-![tea-heic-with-live-photo](intro-green-tea.heic)
+![玻璃茶壶和一杯泡好的绿茶](intro-green-tea.heic)
 
 **发现我的 Blog 好像不支持 HEIC + LivePhoto，感觉得支持一下，Claude Code 启动：**
 
-![Claude Code](intro-claude-code-heic.png)
+![Claude Code 开始处理 HEIC 支持需求](intro-claude-code-heic.png)
 
 ## 尝试 1
 我的最初目的，是...
 
-![claude-code-interupt-me](intro-claude-code-interrupt-me.png)
+![Claude Code 请求允许运行 ffprobe 命令](intro-claude-code-interrupt-me.png)
 
 *此处被 Claude Code 打断多次*。
 
@@ -156,7 +156,7 @@ ok，看起来 CC 已经稳定一些了。
 
 我留下来了。我知道我的职业生涯还得继续。23 年初我定的目标是升 9，所以做了很多**扎实**的准备。因为裁员的原因，加上一些内部的晋升通道要求，实际上我在年中的时候是不符合申报条件的。
 
-![2023-working-promotion](2023-working-promotion.png)
+![2023 年上半年职级晋升答辩开始的通知](2023-working-promotion.png)
 
 但是当时老板找我 1-1 的时候，我表达了晋升的想法，并且我的晋升材料也都提前准备好了，所以和老板争取了一把。
 
@@ -172,7 +172,7 @@ ok，看起来 CC 已经稳定一些了。
 
 下面是在 TME 工作的日常：明星扫楼。
 
-![Shang Wenjie](2023-shang-wenjie.jpeg)
+![明星扫楼时与尚雯婕自拍](2023-shang-wenjie.jpeg)
 
 ### KMP
 
@@ -188,7 +188,7 @@ ok，看起来 CC 已经稳定一些了。
 
 非常巧的是，ChatGPT 在3月份发布了，于是我在两周的时间内，也从 0 开始构建了一个 AI 应用：[AICommit](https://aicommit.app/)。
 
-![AICommit](2023-aicommit-og.jpg)
+![AICommit IDEA 插件宣传图](2023-aicommit-og.jpg)
 
 当时只是一个想法，和对自己的承诺。也知道这个品类最终会被 IDE like 的内置功能取代，但我依然投入开发。因为这个项目，我对 AI 应用保持了一个很高的关注度，可能也在冥冥中，为自己后面调整方向奠定了基础吧。
 
@@ -198,7 +198,7 @@ ok，看起来 CC 已经稳定一些了。
 
 AICommit 到今天依然在更新，不过在 24 年就已经 Fully Vibe Coding 了。比如现在，我就使用 Slock 在开发 AICommit。
 
-![aicommit-slock](2023-aicommit-slock.png)
+![Slock 的 AICommit 频道里分派开发任务](2023-aicommit-slock.png)
 
 ### 景德镇：互联网叙事之外的工作方式
 
@@ -245,7 +245,7 @@ AICommit 到今天依然在更新，不过在 24 年就已经 Fully Vibe Coding 
 
 这不是我第一次参加音乐节，但是这次绝对是最值的！
 
-![2024-海山日月-音乐节](2024-haishan-riyue-music-festival.jpeg)
+![2024 海山日月音乐节现场](2024-haishan-riyue-music-festival.jpeg)
 
 ![二手玫瑰](2024-Second-Hand-Rose.jpeg)
 
@@ -344,7 +344,7 @@ AICommit 到今天依然在更新，不过在 24 年就已经 Fully Vibe Coding 
 
 - 开坑了 [Sieve](https://github.com/rosuH/Sieve) 和 [kfollow](https://github.com/rosuH/kfollow)，虽然两个都没继续做下去了
 
-![Sieve](2024-sieve.png)
+![Sieve 宣传图：代理包名订阅管理](2024-sieve.png)
 
 
 
@@ -461,7 +461,7 @@ AICommit 到今天依然在更新，不过在 24 年就已经 Fully Vibe Coding 
 
 ![水瓶我到现在都没用过](2025-copenhagen-bottle.jpeg)
 
-![Open Keynote](2025-copenhagen-keynote.jpeg)
+![KotlinConf 2025 开幕主题演讲](2025-copenhagen-keynote.jpeg)
 
 ![圣佑展台以及 ikutsu](2025-copenhagen-booth.jpeg)
 

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const FIXTURE = fileURLToPath(new URL('./fixtures/sample.heic', import.meta.url));
 
 test('processHeic produces avif/webp/jpg at 1x and 2x sizes with meta.json', async () => {
-  const { processHeic } = await import('../src/utils/media-cache.mjs');
+  const { processHeic, PROCESSOR_VERSION } = await import('../src/utils/media-cache.mjs');
   const cacheRoot = join(tmpdir(), `heic-${Date.now()}`);
   await mkdir(cacheRoot, { recursive: true });
 
@@ -35,7 +35,7 @@ test('processHeic produces avif/webp/jpg at 1x and 2x sizes with meta.json', asy
     // meta.json is correct
     const meta = JSON.parse(await readFile(join(dir, 'meta.json'), 'utf8'));
     assert.equal(meta.kind, 'heic');
-    assert.equal(meta.version, 1);
+    assert.equal(meta.version, PROCESSOR_VERSION);
   } finally {
     await rm(cacheRoot, { recursive: true, force: true });
   }

@@ -37,6 +37,8 @@ const ogImageAlt = usingDefaultOgImage
   ? `${SITE.alternateName} — ${SITE.description}`
   : title;
 const pageTitle = `${title} | ${SITE.name}`;
+const isArchive = Astro.url.pathname.replace(/\/+$/, '') === '/archive';
+const isHome = Astro.url.pathname.replace(/\/+$/, '') === '';
 const structuredDataItems = Array.isArray(structuredData)
   ? structuredData
   : structuredData
@@ -74,6 +76,9 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
             ? stored
             : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           apply(theme === 'dark');
+          // A stored choice is an explicit mode; it picks the theme toggle's glyph before
+          // first paint. No mode attribute = 跟随系统.
+          if (theme === stored) root.dataset.themeMode = theme;
         } catch {
           try {
             apply(window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -82,6 +87,10 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
           }
         }
 
+        // The inline background only bridges the gap before stylesheets arrive; after
+        // load, CSS owns it (including the morning/dusk paper).
+        window.addEventListener('load', () => { root.style.backgroundColor = ''; }, { once: true });
+
         // 这面墙有时间：按读者本地时刻给 <html> 标注时段，CSS 据此微调光色。
         const hour = new Date().getHours();
         if (hour >= 5 && hour < 11) root.dataset.daytime = 'morning';
@@ -89,7 +98,10 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
       })();
     </script>
     <style is:inline data-critical-page-background>
-      :root {
+      /* Light rules sit at zero specificity (:where) so global.css's var(--bg), including the
+         morning/dusk paper, takes over html/body once it loads. Dark rules keep their weight:
+         the no-JS dark fallback must still win over the light stylesheet defaults. */
+      :where(:root) {
         background-color: oklch(98% 0.006 85);
         color-scheme: light;
       }
@@ -121,8 +133,7 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
         color-scheme: dark;
       }
 
-      html[data-theme='light'],
-      html[data-theme='light'] body {
+      :where(html[data-theme='light'], html[data-theme='light'] body) {
         background-color: oklch(98% 0.006 85);
         color-scheme: light;
       }
@@ -141,6 +152,7 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
     <meta name="robots" content={robots} />
     <meta name="googlebot" content={robots} />
     <link rel="canonical" href={canonicalURL} />
+    <link rel="alternate" type="application/rss+xml" title={SITE.name} href="/rss.xml" />
 
     <!-- Open Graph -->
     <meta property="og:type" content={article ? 'article' : 'website'} />
@@ -267,7 +279,7 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
         color: var(--bg);
         font-family: var(--font-mono);
         font-size: 11px;
-        font-weight: 600;
+        font-weight: 400;
         letter-spacing: 0.06em;
         cursor: pointer;
         user-select: none;
@@ -278,7 +290,7 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
         color: var(--bg);
       }
       .livephoto-badge:focus-visible {
-        outline: 2px solid var(--accent);
+        outline: 2px solid var(--sun);
         outline-offset: 2px;
       }
       .livephoto[data-state="playing"] .livephoto-dot {
@@ -306,17 +318,34 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
     <div class="site-wrap">
       <header class="site-header">
         <a href="/" class="site-logo">Blog.kt</a>
-        <DarkMode />
+        <div class="site-header__end">
+          <nav class="site-nav" aria-label="站点">
+            <a href="/archive/" class="site-nav__link" aria-current={isArchive ? 'page' : undefined}>归档</a>
+          </nav>
+          <DarkMode />
+        </div>
       </header>
 
       <main id="main-content">
         <slot />
       </main>
 
-      <footer class="site-footer">
-        <p>© 2016–{new Date().getFullYear()} · 使用 <a href="https://astro.build">Astro</a> 构建</p>
+      <footer class:list={['site-footer', { 'site-footer--ground': !article }]}>
+        <p>© 2016–{new Date().getFullYear()}{!article && <> · <a href="/archive/">全部归档</a> · <a href="/rss.xml">RSS 订阅</a></>} · 使用 <a href="https://astro.build">Astro</a> 构建</p>
       </footer>
     </div>
+
+    <!--
+      Phones have no fixed scene; the home page ends on a still shoreline below the footer instead.
+      DitherScene's script sets the lazy dither frame into the canvas as stippled ASCII; the
+      image itself stays as the no-JS fallback.
+    -->
+    {isHome && (
+      <div class="shoreline" aria-hidden="true">
+        <img src="/dither/tree.webp" alt="" width="1920" height="670" loading="lazy" decoding="async" />
+        <canvas id="shoreline-ascii"></canvas>
+      </div>
+    )}
 
     <!-- Live Photo behavior (no-op when no [data-livephoto] on page) -->
     <script is:inline>
@@ -395,7 +424,7 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
     transform: translate(-50%, -150%);
     z-index: 1000;
     padding: 0.5rem 1rem;
-    background: var(--accent);
+    background: var(--sun);
     color: var(--bg);
     font-family: var(--font-sans);
     font-size: var(--text-sm);
@@ -421,7 +450,7 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
 
   .site-logo {
     font-size: var(--text-sm);
-    font-weight: 500;
+    font-weight: 400;
     font-family: var(--font-display);
     color: var(--fg);
     letter-spacing: 0;
@@ -432,19 +461,132 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
     color: var(--fg-muted);
   }
 
+  .site-header__end {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .site-nav__link {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.5rem;
+    color: var(--fg-muted);
+    font-size: var(--text-sm);
+    transition: color var(--duration-fast) ease;
+  }
+
+  .site-nav__link:hover {
+    color: var(--sun);
+  }
+
+  .site-nav__link[aria-current='page'] {
+    color: var(--fg);
+  }
+
   .site-footer {
     padding: 2.5rem 0 2rem;
     color: var(--fg-muted);
     font-size: var(--text-sm);
   }
 
+  /*
+    Pages with a ground (home, archive, 404) end with room for the sea and beach, the
+    bottom 28% of the scene's min(62vh, 600px) palm frame. Below the footer's last line
+    the scene's band opens (DitherScene), so the beach runs the full width under it.
+  */
+  @media (min-width: 768px) {
+    .site-footer--ground {
+      padding-bottom: calc(2rem + min(17.6vh, 10.625rem));
+    }
+  }
+
   .site-footer a {
+    position: relative;
     color: var(--fg-muted);
     text-decoration: none;
     transition: color 0.15s;
   }
 
+  /* Inline footer links get a ~44px tall hit area without loosening the line or the focus ring. */
+  .site-footer a::after {
+    content: '';
+    position: absolute;
+    inset: -0.8rem -0.25rem;
+  }
+
   .site-footer a:hover {
     color: var(--sun);
+  }
+
+  /*
+    Phone home: the still palm-and-sea frame as a full-bleed strip under the
+    footer, where no words sit, set in the same stippled ASCII as the desktop
+    scene. The dither image underneath is the no-JS fallback: multiply in
+    light, soft-light at night, with no position or z-index so the blend
+    reaches the paper. Hidden wherever the fixed scene takes over (>= 768px).
+  */
+  .shoreline {
+    display: none;
+  }
+
+  @media not all and (min-width: 768px) {
+    .shoreline {
+      display: block;
+      /*
+        The frame must land on whole device pixels: scaled down, the dither
+        dots collapse into solid shapes. 670 image px tall = 335px at 2x.
+      */
+      height: 335px;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    @media (min-resolution: 3dppx) {
+      .shoreline {
+        height: 223.33px;
+      }
+    }
+
+    .shoreline img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: right bottom;
+      image-rendering: pixelated;
+      opacity: 0.9;
+      mix-blend-mode: multiply;
+    }
+
+    :global(html.dark) .shoreline img {
+      opacity: 0.78;
+      mix-blend-mode: soft-light;
+    }
+
+    /* Below 2x the strip is still downscaled; smooth it rather than let the dots collapse. */
+    @media (max-resolution: 1.99dppx) {
+      .shoreline img {
+        image-rendering: auto;
+      }
+    }
+
+    /* Once the script has set the frame as stippled ASCII, the canvas replaces the image. */
+    .shoreline canvas {
+      display: none;
+      width: 100%;
+      height: 100%;
+    }
+
+    .shoreline.is-ascii img {
+      display: none;
+    }
+
+    .shoreline.is-ascii canvas {
+      display: block;
+    }
   }
 </style>

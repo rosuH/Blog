@@ -204,7 +204,7 @@ public class PageFragment extends Fragment {
 
 我们来看看现在的情况吧：
 
-![pic](https://img.ioioi.top/wiki/chrome_2018-04-20_22-28-55.png)
+![当前项目的 MVC 结构示意图](https://img.ioioi.top/wiki/chrome_2018-04-20_22-28-55.png)
 
 可以看到，这是典型的 MVC 结构，在这里面呢，`PageFragment`唯一地通过`MainActivity.java`来创建，虽然我们还没有实现这一步。
 
@@ -346,7 +346,7 @@ mViewPager.setCurrentItem(0);
 
 那你干嘛不加一个`ImageView`进去啊，然后传入一些令人**心旷神怡**的图片还不是美滋滋？
 
-![Viewpager](https://img.ioioi.top/wiki/viewpagerdemo.gif)
+![加入图片后的 ViewPager 轮播效果](https://img.ioioi.top/wiki/viewpagerdemo.gif)
 
 -----
 

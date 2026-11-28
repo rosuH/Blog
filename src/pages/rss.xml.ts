@@ -3,6 +3,7 @@
 import rss from '@astrojs/rss';
 import { getCollection } from 'astro:content';
 import type { APIContext } from 'astro';
+import { SITE } from '../utils/site-info';
 
 export async function GET(context: APIContext) {
   const posts = await getCollection('blog');
@@ -11,8 +12,8 @@ export async function GET(context: APIContext) {
     .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 
   return rss({
-    title: "Blog.kt",
-    description: 'An Android Developer and his life_',
+    title: SITE.name,
+    description: SITE.description,
     site: context.site ?? 'https://blog.rosuh.me',
     items: sortedPosts.map((post) => ({
       title: post.data.title,

@@ -49,7 +49,7 @@ excerpt: 我将在「自定义布局」系列文章介绍我对「自定义布�
 
 
 
-![custom-viewgroup-sample-0](pasted-image-20210726181254.png "使用 weight 修饰子控件")
+![两个 TextView：左侧完整显示，右侧占满剩余宽度](pasted-image-20210726181254.png "使用 weight 修饰子控件")
 
 就宽度来说：`tv_2` 设置了权重 1，会瓜分所有剩余空间；而 `tv_1` 设置了 `wrap_content`，表示跟随内容。最终效果是，优先保证 `tv_1` 的显示，有剩余空间就全部都分配给 `tv_2`。
 当前（宽度为 `match_parent`）的 `LinearLayout` 的 `measure` 步骤将会如下实现：
