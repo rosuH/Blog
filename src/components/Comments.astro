@@ -5,7 +5,20 @@
 // - 主题跟随：读 <html data-theme>（由 Layout 的主题初始化脚本和 DarkMode 切换写入），
 //   切换时用 postMessage 通知 iframe，无需重新加载。
 // - mapping 用 pathname：文章路由是稳定的 /{slug}/，一篇文章对应一个 Discussion。
+// - 自定义主题：public/giscus/{light,dark}.css，按站点 token 配色。giscus 只接受绝对 URL，
+//   所以在浏览器里用 location.origin 拼；?v= 是文件内容哈希，改了主题能绕过 CDN 缓存。
+//   只在 https 线上生效（本地 dev 用内置主题，原因见下方脚本）。
 // categoryId 为空时整个组件不渲染（仓库还没开 Discussions 时构建也不会坏）。
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+function themePath(name: 'light' | 'dark') {
+  const css = readFileSync(join(process.cwd(), 'public/giscus', `${name}.css`));
+  const v = createHash('sha256').update(css).digest('hex').slice(0, 10);
+  return `/giscus/${name}.css?v=${v}`;
+}
+
 const GISCUS = {
   repo: 'rosuH/Blog',
   repoId: 'MDEwOlJlcG9zaXRvcnk5NjI3MjA4MA==',
@@ -24,6 +37,8 @@ const enabled = GISCUS.categoryId !== '';
       data-giscus-repo-id={GISCUS.repoId}
       data-giscus-category={GISCUS.category}
       data-giscus-category-id={GISCUS.categoryId}
+      data-giscus-theme-light={themePath('light')}
+      data-giscus-theme-dark={themePath('dark')}
     ></div>
   </section>
 )}
@@ -32,8 +47,15 @@ const enabled = GISCUS.categoryId !== '';
   const GISCUS_ORIGIN = 'https://giscus.app';
   const host = document.querySelector<HTMLElement>('.comments .giscus');
 
+  // 浏览器不允许公网页面（giscus.app）读取 localhost 上的文件，所以本地 dev 退回 giscus 内置主题；
+  // 自定义主题只在线上 https 域名生效。
+  const useCustomTheme = location.protocol === 'https:';
+
   function currentTheme() {
-    return document.documentElement.dataset.theme === 'dark' ? 'noborder_dark' : 'noborder_light';
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const path = (dark ? host?.dataset.giscusThemeDark : host?.dataset.giscusThemeLight) ?? '';
+    if (useCustomTheme && path) return new URL(path, location.origin).href;
+    return dark ? 'noborder_dark' : 'noborder_light';
   }
 
   function load(el: HTMLElement) {

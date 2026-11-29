@@ -1,0 +1,121 @@
+/* giscus 深色主题 —— 与 src/styles/global.css 的 html.dark token 对应。
+   说明见 light.css；两份文件结构保持一致。 */
+:root {
+  color-scheme: dark;
+}
+
+main {
+  /* 站点 token */
+  --site-sun: oklch(76% 0.1 80);
+  --site-sun-strong: oklch(83% 0.08 82);
+  --site-paper: oklch(18.5% 0.012 252);
+  --site-ink: oklch(95% 0.007 88);
+  --site-fg-muted: oklch(77% 0.012 88);
+  --site-fg-subtle: oklch(66% 0.012 88);
+  --site-border: oklch(29% 0.012 250);
+
+  /* 代码高亮：与 Shiki css-variables 主题（深色）一致 */
+  --color-prettylights-syntax-comment: oklch(71% 0.015 250);
+  --color-prettylights-syntax-constant: oklch(82% 0.08 60);
+  --color-prettylights-syntax-entity: oklch(80% 0.06 255);
+  --color-prettylights-syntax-storage-modifier-import: var(--site-ink);
+  --color-prettylights-syntax-entity-tag: oklch(80% 0.07 145);
+  --color-prettylights-syntax-keyword: var(--site-sun-strong);
+  --color-prettylights-syntax-string: oklch(80% 0.07 145);
+  --color-prettylights-syntax-variable: oklch(88% 0.01 250);
+  --color-prettylights-syntax-brackethighlighter-unmatched: #f85149;
+  --color-prettylights-syntax-invalid-illegal-text: #f0f6fc;
+  --color-prettylights-syntax-invalid-illegal-bg: #8e1519;
+  --color-prettylights-syntax-carriage-return-text: #f0f6fc;
+  --color-prettylights-syntax-carriage-return-bg: #b62324;
+  --color-prettylights-syntax-string-regexp: oklch(80% 0.07 145);
+  --color-prettylights-syntax-markup-list: #f2cc60;
+  --color-prettylights-syntax-markup-heading: oklch(80% 0.06 255);
+  --color-prettylights-syntax-markup-italic: var(--site-ink);
+  --color-prettylights-syntax-markup-bold: var(--site-ink);
+  --color-prettylights-syntax-markup-deleted-text: #ffdcd7;
+  --color-prettylights-syntax-markup-deleted-bg: #67060c;
+  --color-prettylights-syntax-markup-inserted-text: #aff5b4;
+  --color-prettylights-syntax-markup-inserted-bg: #033a16;
+  --color-prettylights-syntax-markup-changed-text: #ffdfb6;
+  --color-prettylights-syntax-markup-changed-bg: #5a1e02;
+  --color-prettylights-syntax-markup-ignored-text: #c9d1d9;
+  --color-prettylights-syntax-markup-ignored-bg: #1158c7;
+  --color-prettylights-syntax-meta-diff-range: oklch(80% 0.06 255);
+  --color-prettylights-syntax-brackethighlighter-angle: oklch(68% 0.012 250);
+  --color-prettylights-syntax-sublimelinter-gutter-mark: var(--site-fg-subtle);
+  --color-prettylights-syntax-constant-other-reference-link: var(--site-sun-strong);
+
+  /* 普通按钮 */
+  --color-btn-text: var(--site-ink);
+  --color-btn-bg: oklch(76% 0.1 80 / 0.08);
+  --color-btn-border: var(--site-border);
+  --color-btn-shadow: none;
+  --color-btn-inset-shadow: none;
+  --color-btn-hover-bg: oklch(76% 0.1 80 / 0.14);
+  --color-btn-hover-border: oklch(76% 0.1 80 / 0.35);
+  --color-btn-active-bg: oklch(76% 0.1 80 / 0.18);
+  --color-btn-active-border: oklch(76% 0.1 80 / 0.45);
+  --color-btn-selected-bg: oklch(76% 0.1 80 / 0.16);
+
+  /* 主按钮：浅琥珀底、深纸色字 */
+  --color-btn-primary-text: var(--site-paper);
+  --color-btn-primary-bg: var(--site-sun);
+  --color-btn-primary-border: var(--site-sun);
+  --color-btn-primary-shadow: none;
+  --color-btn-primary-inset-shadow: none;
+  --color-btn-primary-hover-bg: var(--site-sun-strong);
+  --color-btn-primary-hover-border: var(--site-sun-strong);
+  --color-btn-primary-selected-bg: var(--site-sun-strong);
+  --color-btn-primary-selected-shadow: none;
+  --color-btn-primary-disabled-text: oklch(18.5% 0.012 252 / 0.8);
+  --color-btn-primary-disabled-bg: oklch(76% 0.1 80 / 0.4);
+  --color-btn-primary-disabled-border: transparent;
+
+  --color-action-list-item-default-hover-bg: oklch(95% 0.007 88 / 0.07);
+  --color-segmented-control-bg: oklch(95% 0.007 88 / 0.06);
+  --color-segmented-control-button-bg: var(--site-paper);
+  --color-segmented-control-button-selected-border: var(--site-border);
+
+  /* 文字 */
+  --color-fg-default: var(--site-ink);
+  --color-fg-muted: var(--site-fg-muted);
+  --color-fg-subtle: var(--site-fg-subtle);
+
+  /* 底面 */
+  --color-canvas-default: transparent;
+  --color-canvas-overlay: oklch(22% 0.012 252);
+  --color-canvas-inset: oklch(95% 0.007 88 / 0.04);
+  --color-canvas-subtle: oklch(95% 0.007 88 / 0.035);
+
+  --color-border-default: var(--site-border);
+  --color-border-muted: oklch(29% 0.012 250 / 0.7);
+  --color-neutral-muted: oklch(95% 0.007 88 / 0.1);
+
+  --color-accent-fg: var(--site-sun);
+  --color-accent-emphasis: var(--site-sun);
+  --color-accent-muted: oklch(76% 0.1 80 / 0.4);
+  --color-accent-subtle: oklch(76% 0.1 80 / 0.1);
+
+  --color-success-fg: #3fb950;
+  --color-attention-fg: #d29922;
+  --color-attention-muted: #bb800966;
+  --color-attention-subtle: #bb800926;
+  --color-danger-fg: #f85149;
+  --color-danger-muted: #f8514966;
+  --color-danger-subtle: #f851491a;
+  --color-primer-shadow-inset: none;
+  --color-scale-gray-7: oklch(95% 0.007 88 / 0.07);
+  --color-scale-blue-8: oklch(76% 0.1 80 / 0.18);
+
+  --color-social-reaction-bg-hover: var(--color-scale-gray-7);
+  --color-social-reaction-bg-reacted-hover: var(--color-scale-blue-8);
+}
+
+main .pagination-loader-container {
+  background-image: url(https://github.com/images/modules/pulls/progressive-disclosure-line-dark.svg);
+}
+
+main .gsc-loading-image {
+  background-image: url(https://github.githubassets.com/images/mona-loading-dark.gif);
+}
