@@ -125,4 +125,11 @@ const enabled = GISCUS.categoryId !== '';
   .giscus {
     min-height: 12rem;
   }
+
+  /* giscus 给 iframe 设了 color-scheme: light dark，于是 iframe 跟随系统，而页面跟随站点开关。
+     两者不一致时（如系统浅色、站点手动切深色）浏览器会在 iframe 后面铺一块不透明底色。
+     改为继承页面的 color-scheme（:root 为 light，html.dark 为 dark），与主题 CSS 保持一致。 */
+  .comments :global(.giscus-frame) {
+    color-scheme: inherit;
+  }
 </style>
