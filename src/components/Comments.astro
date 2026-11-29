@@ -1,0 +1,106 @@
+---
+// src/components/Comments.astro
+// giscus 评论（https://giscus.app/zh-CN），数据存在 rosuH/Blog 的 GitHub Discussions。
+// - 懒加载：评论区滚到视口附近才注入 giscus 脚本，文章首屏不多下载任何第三方资源。
+// - 主题跟随：读 <html data-theme>（由 Layout 的主题初始化脚本和 DarkMode 切换写入），
+//   切换时用 postMessage 通知 iframe，无需重新加载。
+// - mapping 用 pathname：文章路由是稳定的 /{slug}/，一篇文章对应一个 Discussion。
+// categoryId 为空时整个组件不渲染（仓库还没开 Discussions 时构建也不会坏）。
+const GISCUS = {
+  repo: 'rosuH/Blog',
+  repoId: 'MDEwOlJlcG9zaXRvcnk5NjI3MjA4MA==',
+  category: 'Announcements',
+  categoryId: 'DIC_kwDOBbz-0M4DMNbc',
+};
+
+const enabled = GISCUS.categoryId !== '';
+---
+
+{enabled && (
+  <section class="comments" aria-label="评论">
+    <div
+      class="giscus"
+      data-giscus-repo={GISCUS.repo}
+      data-giscus-repo-id={GISCUS.repoId}
+      data-giscus-category={GISCUS.category}
+      data-giscus-category-id={GISCUS.categoryId}
+    ></div>
+  </section>
+)}
+
+<script>
+  const GISCUS_ORIGIN = 'https://giscus.app';
+  const host = document.querySelector<HTMLElement>('.comments .giscus');
+
+  function currentTheme() {
+    return document.documentElement.dataset.theme === 'dark' ? 'noborder_dark' : 'noborder_light';
+  }
+
+  function load(el: HTMLElement) {
+    const d = el.dataset;
+    const s = document.createElement('script');
+    s.src = `${GISCUS_ORIGIN}/client.js`;
+    s.async = true;
+    s.crossOrigin = 'anonymous';
+    const attrs: Record<string, string> = {
+      'data-repo': d.giscusRepo!,
+      'data-repo-id': d.giscusRepoId!,
+      'data-category': d.giscusCategory!,
+      'data-category-id': d.giscusCategoryId!,
+      'data-mapping': 'pathname',
+      'data-strict': '1',
+      'data-reactions-enabled': '1',
+      'data-emit-metadata': '0',
+      'data-input-position': 'top',
+      'data-theme': currentTheme(),
+      'data-lang': 'zh-CN',
+      'data-loading': 'lazy',
+    };
+    for (const [k, v] of Object.entries(attrs)) s.setAttribute(k, v);
+    el.appendChild(s);
+  }
+
+  function syncTheme() {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe.giscus-frame');
+    frame?.contentWindow?.postMessage(
+      { giscus: { setConfig: { theme: currentTheme() } } },
+      GISCUS_ORIGIN,
+    );
+  }
+
+  if (host) {
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            io.disconnect();
+            load(host);
+          }
+        },
+        { rootMargin: '600px 0px' },
+      );
+      io.observe(host);
+    } else {
+      load(host);
+    }
+
+    new MutationObserver(syncTheme).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+  }
+</script>
+
+<style>
+  .comments {
+    max-width: var(--content-width);
+    margin: 3rem auto 0;
+    padding-top: 2rem;
+    border-top: 1px solid var(--border);
+  }
+
+  /* giscus iframe 首次渲染前给一点高度，避免页脚在加载完成时被猛地推下去 */
+  .giscus {
+    min-height: 12rem;
+  }
+</style>

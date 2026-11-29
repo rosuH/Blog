@@ -2,6 +2,7 @@
 // src/pages/[slug].astro
 import Layout from '../layouts/Layout.astro';
 import Bio from '../components/Bio.astro';
+import Comments from '../components/Comments.astro';
 import { getCollection, render } from 'astro:content';
 import { SITE, absoluteUrl } from '../utils/site-info';
 import { formatFullDate, getSeriesAdjacent } from '../utils/posts';
@@ -152,6 +153,8 @@ const articleStructuredData = {
     <span aria-hidden="true">·</span>
     <a href="/rss.xml">RSS 订阅</a>
   </nav>
+
+  <Comments />
 
   <div id="img-lightbox" class="img-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" aria-hidden="true" inert>
     <div class="img-lightbox__backdrop" data-lightbox-close role="button" tabindex="0" aria-label="关闭图片预览"></div>
