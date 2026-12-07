@@ -22,6 +22,12 @@ export const GET: APIRoute = async ({ site }) => {
       priority: '1.0',
     },
     {
+      loc: absoluteUrl('/archive/', site),
+      lastmod: formatIsoDate(newestPostDate),
+      changefreq: 'weekly',
+      priority: '0.6',
+    },
+    {
       loc: absoluteUrl('/rss.xml', site),
       lastmod: formatIsoDate(newestPostDate),
       changefreq: 'weekly',

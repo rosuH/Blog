@@ -58,6 +58,16 @@ test('internal links and assets resolve to built files', () => {
   assert.deepEqual([...missing], []);
 });
 
+test('every indexable page is in sitemap.xml', () => {
+  // Pages are found from the build, so a new route that forgets the sitemap fails here.
+  const sitemap = decodeURIComponent(readFileSync(join(dist, 'sitemap.xml'), 'utf8'));
+  const missing = pages
+    .filter((p) => p !== '404.html' && !/<meta name="robots" content="noindex/.test(html[p]))
+    .map((p) => `/${p.replace(/index\.html$/, '')}`)
+    .filter((path) => !sitemap.includes(`${path}</loc>`));
+  assert.deepEqual(missing, []);
+});
+
 test('exactly seven webfont files ship (six weights; JetBrains Mono in two subsets)', () => {
   // KaTeX ships its own fonts elsewhere; these are the site's Astro Fonts API files.
   const fonts = readdirSync(join(dist, '_astro', 'fonts')).filter((f) => f.endsWith('.woff2'));

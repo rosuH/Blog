@@ -1,5 +1,5 @@
-// Source-level design lints. They run without a build (`npm run lint`) and replace prose
-// rules that used to live in DESIGN.md: if a rule can be checked, it is checked here.
+// Source-level design lints. They run without a build (`npm run lint`). If a design rule can be
+// checked, it is checked here (or in site-invariants after a build), not written down as prose.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COLOR_LITERAL, read, rules, splitTop, stylesheets, walk } from './_helpers/css.mjs';
