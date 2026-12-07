@@ -10,8 +10,10 @@
 // glyph whose ink falls in the same places. A mask keeps it out of the band that holds the words;
 // below the footer's last line the band opens, so at the end of the page the beach runs the
 // full width. Articles: the sky only — the TOC owns the right margin.
-// Motion runs for as long as the tab is visible (the author's choice; see DESIGN.md on
-// WCAG 2.2.2); reduced motion draws one still frame.
+// Motion runs for as long as the tab is visible, with no pause control: the author's deliberate
+// exception to WCAG 2.2.2, for this ornament only (margin-only, aria-hidden, carries no
+// information, stops in hidden tabs; reduced motion draws one still frame). Nothing else may
+// loop past 5 s — tests/design-lint.test.mjs enforces that.
 interface Props {
   article?: boolean;
 }

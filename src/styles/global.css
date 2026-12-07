@@ -47,6 +47,9 @@
   /* 光与影：太阳在右上。元素被光托起时，影子投向 左下。 */
   --lift-shadow:      -2px 5px 16px rgb(64 52 28 / 0.14);
   --lift-shadow-text: -1px 3px 10px rgb(64 52 28 / 0.2);
+  --lift-shadow-avatar: -3px 8px 20px rgb(64 52 28 / 0.2);
+  --panel-shadow:     -12px 0 32px rgb(64 52 28 / 0.14);
+  --moon:             oklch(94% 0.03 88);
 
   /* Typography */
   --font-sans: var(--font-outfit, 'Outfit', system-ui, -apple-system, sans-serif);
@@ -109,6 +112,8 @@ html.dark {
 
   --lift-shadow:      -2px 5px 16px rgb(0 0 0 / 0.4);
   --lift-shadow-text: -1px 3px 10px rgb(0 0 0 / 0.45);
+  --lift-shadow-avatar: -3px 8px 20px rgb(0 0 0 / 0.45);
+  --panel-shadow:     -12px 0 32px rgb(0 0 0 / 0.4);
 }
 
 /* ===== 这面墙有时间：光色随读者的本地时刻微微流转 ===== */
@@ -1003,7 +1008,7 @@ img {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  box-shadow: -12px 0 32px rgb(64 52 28 / 0.14);
+  box-shadow: var(--panel-shadow);
   padding: 1.25rem 1.25rem 4.5rem;
   transform: translateX(100%);
   transition: transform 320ms var(--ease-quiet);
@@ -1018,9 +1023,6 @@ img {
   padding: 0.25rem;
 }
 
-html.dark .toc-mobile__panel {
-  box-shadow: -12px 0 32px rgb(0 0 0 / 0.4);
-}
 
 .toc-mobile.is-open .toc-mobile__panel {
   transform: translateX(0);
