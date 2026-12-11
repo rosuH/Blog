@@ -18,7 +18,7 @@ function stripLineComments(src) {
 
 test('Astro 7 migration intentionally keeps the unified Markdown processor', async () => {
   // The Markdown processor decision is a deliberate, documented compatibility
-  // fallback (see docs/adr/0001-astro-7-markdown-pipeline.md): Satteri's visitor
+  // fallback (decision in commit df08e50): Satteri's visitor
   // plugin API cannot carry the media pipeline and does not render KaTeX. Pin the
   // config shape so an accidental removal of unified()/the media/math plugins is
   // caught.

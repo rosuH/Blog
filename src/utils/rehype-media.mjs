@@ -14,7 +14,7 @@ const PLACEHOLDER_ALT = /^(pic\d*|img|image|photo|screenshot|截图|图片?)$/i;
 const FILENAME_ALT = /\.(png|jpe?g|gif|webp|heic|mov)$/i;
 const BARE_TOKEN_ALT = /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/;
 
-function captionText(alt) {
+export function captionText(alt) {
   const caption = typeof alt === 'string' ? alt.trim() : '';
   if (!caption || PLACEHOLDER_ALT.test(caption) || FILENAME_ALT.test(caption) || BARE_TOKEN_ALT.test(caption)) {
     return '';

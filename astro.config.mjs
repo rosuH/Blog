@@ -74,7 +74,8 @@ export default defineConfig({
     // Astro 7：Markdown 默认处理器是 Satteri，但它使用全新的 visitor 插件
     // API，无法承载本站媒体管线所需的 MDAST/HAST 深度改写，也不渲染 KaTeX
     // （Satteri 只输出 <code class="language-math"> 原文）。因此刻意图保留
-    // unified() 处理器作为兼容方案——详见 docs/adr/0001-astro-7-markdown-pipeline.md。
+    // unified() 处理器作为兼容方案（决策过程见提交 df08e50）。等 Satteri 到 1.x、能在 visitor
+    // 里替换父节点（rehype-media 的 figure 提升要用）并能出 KaTeX HTML 时再评估迁移。
     // remark/rehype 插件传入方式与 Astro 6 完全一致（数学公式 + 媒体管线）。
     // 文章只用 .md（没有 .mdx，也就没有装 @astrojs/mdx），这个 unified 处理器是
     // 文章唯一的渲染路径。
