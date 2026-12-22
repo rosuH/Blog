@@ -8,13 +8,16 @@ User-agent: OAI-SearchBot
 Allow: /
 
 User-agent: ClaudeBot
-Allow: /
+Disallow: /
 
 User-agent: Claude-SearchBot
-Allow: /
+Disallow: /
 
 User-agent: Claude-User
-Allow: /
+Disallow: /
+
+User-agent: Claude-Agent
+Disallow: /
 
 User-agent: PerplexityBot
 Allow: /
