@@ -18,41 +18,18 @@ export default defineConfig({
     defaultStrategy: 'hover',
   },
 
-  // Self-hosted, subset Latin webfonts (stable Fonts API in Astro 6). The site is
-  // Chinese-primary (body/headings fall back to system CJK), so these only style
-  // the minority Latin runs; we keep the payload minimal and same-origin.
-  // 只加载 CSS 实际用到的 6 个字重（sans 400/600，衬线 400/600/700，mono 400）；
-  // CSS 里的 500/550 已改写为这些字重，避免浏览器合成粗体或多下载文件。
-  // `fallbacks` 就是生成的 --font-* 变量里真正生效的字体栈（global.css 里
-  // var() 的备用列表只在变量缺失时才用到），所以 CJK 回退要写在这里：
-  // 'Songti SC' 排在 'STSong' 前，让苹果平台的中文衬线标题拿到真正的粗体。
+  // Self-hosted Latin subset (Fonts API). 全站只有一种西文字体、两个字重；中文用读者
+  // 系统里的黑体，不下载中文字体。`fallbacks` 就是生成的 --font-plex-mono 里真正生效的
+  // 字体栈，所以 CJK 回退写在这里。中文标点另有一条 @font-face，见 global.css。
   fonts: [
     {
       provider: fontProviders.fontsource(),
-      name: 'Outfit',
-      cssVariable: '--font-outfit',
-      weights: [400, 600],
+      name: 'IBM Plex Mono',
+      cssVariable: '--font-plex-mono',
+      weights: [400, 500],
       styles: ['normal'],
       subsets: ['latin'],
-      fallbacks: ['system-ui', '-apple-system', 'sans-serif'],
-    },
-    {
-      provider: fontProviders.fontsource(),
-      name: 'IBM Plex Serif',
-      cssVariable: '--font-ibm-plex-serif',
-      weights: [400, 600, 700],
-      styles: ['normal'],
-      subsets: ['latin'],
-      fallbacks: ['Iowan Old Style', 'Baskerville', 'Songti SC', 'STSong', 'serif'],
-    },
-    {
-      provider: fontProviders.fontsource(),
-      name: 'JetBrains Mono',
-      cssVariable: '--font-jetbrains-mono',
-      weights: [400],
-      styles: ['normal'],
-      subsets: ['latin', 'latin-ext'],
-      fallbacks: ['Fira Code', 'Courier New', 'monospace'],
+      fallbacks: ['ui-monospace', 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', 'monospace'],
     },
   ],
 

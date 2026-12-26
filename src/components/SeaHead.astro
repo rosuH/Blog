@@ -1,0 +1,85 @@
+---
+// 页首的海：一条横贯页面的画，下缘用笔刷形状的纸色盖住，正文从纸上开始。
+// 画只是装饰（alt 为空）；谁坐在画上、要多高的对比度，见 DESIGN.md 的 Contrast Rule。
+import { Image } from 'astro:assets';
+import home from '../images/sea/home.webp';
+import read from '../images/sea/read.webp';
+import archive from '../images/sea/archive.webp';
+
+interface Props {
+  kind: 'home' | 'read' | 'archive';
+}
+
+const { kind } = Astro.props;
+// minWidth：画按高度铺满时的宽度，比它窄的窗口也要这么宽的图。
+const { src, minWidth, position } = {
+  home: { src: home, minWidth: 1088, position: '72% 42%' },
+  read: { src: read, minWidth: 1337, position: '72% 50%' },
+  archive: { src: archive, minWidth: 1337, position: '70% 50%' },
+}[kind];
+---
+
+<div class:list={['sea-head', { 'sea-head--home': kind === 'home' }]} aria-hidden="true">
+  {/* decoding="sync"：首页站名里的点每 90ms 重绘一次，异步解码会一直排不上，画迟迟不出现 */}
+  {/* 手机按 480px 取图：3 倍屏拿到 1440 宽，画面够用，体积约为全尺寸的一半 */}
+  <Image
+    class="sea-img"
+    src={src}
+    alt=""
+    widths={[960, 1440, 2160]}
+    sizes={`(max-width: 640px) 480px, max(${minWidth}px, 100vw)`}
+    quality={80}
+    loading="eager"
+    fetchpriority="high"
+    decoding="sync"
+    style={`object-position:${position}`}
+  />
+  <div class="sea-veil"></div>
+  <div class="sea-edge"></div>
+</div>
+
+<style>
+  .sea-head {
+    --band: 32.5rem;
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--band);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .sea-head--home {
+    --band: 42.5rem;
+  }
+
+  /* 画和薄纱比画框短 8px，接缝全在笔刷底下：缩放时不会露出一条细线 */
+  .sea-img,
+  .sea-veil {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    height: calc(100% - 8px);
+  }
+
+  .sea-img {
+    object-fit: cover;
+  }
+
+  .sea-veil {
+    background: var(--veil);
+  }
+
+  .sea-edge {
+    position: absolute;
+    inset: auto 0 -1px;
+    height: clamp(70px, 11vw, 170px);
+    background: var(--paper);
+    mask: var(--sea-edge) 50% 100% / 100% 100% no-repeat;
+  }
+
+  @media (max-width: 640px) {
+    .sea-head {
+      height: calc(var(--band) * 0.66 + 10px);
+    }
+  }
+</style>

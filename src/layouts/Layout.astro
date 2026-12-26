@@ -3,7 +3,10 @@
 import '../styles/global.css';
 import { Font } from 'astro:assets';
 import DarkMode from '../components/DarkMode.astro';
-import DitherScene from '../components/DitherScene.astro';
+import SeaFoot from '../components/SeaFoot.astro';
+import SeaHead from '../components/SeaHead.astro';
+import Tools from '../components/Tools.astro';
+import edge from '../images/sea/edge.webp';
 import { SITE } from '../utils/site-info';
 
 interface Props {
@@ -14,6 +17,9 @@ interface Props {
   math?: boolean;
   robots?: string;
   structuredData?: Record<string, unknown> | Record<string, unknown>[];
+  /** 页首用哪一张海；首页自带站名和链接，不显示通用页眉 */
+  sea?: 'home' | 'read' | 'archive';
+  toc?: { depth: number; slug: string; text: string }[];
 }
 
 const {
@@ -24,13 +30,15 @@ const {
   math = false,
   robots = 'index,follow',
   structuredData,
+  sea = 'archive',
+  toc = [],
 } = Astro.props;
 // Use site root as base; fall back to request origin (not page URL) in dev
 const siteBase = Astro.site ?? new URL('/', Astro.url);
 const canonicalURL = new URL(Astro.url.pathname, siteBase);
 const metaDescription = description || SITE.description;
-// Default share card: warm paper + dither cloud/tree (1200×630). Bust caches when art changes.
-const defaultOgImagePath = '/seo-og-image.jpg?v=avatar-2026-08';
+// Default share card: the home band with the wordmark (1200×630). Bust caches when art changes.
+const defaultOgImagePath = '/seo-og-image.jpg?v=sea-2026-12';
 const usingDefaultOgImage = !image;
 const ogImage = new URL(image || defaultOgImagePath, siteBase).toString();
 const ogImageAlt = usingDefaultOgImage
@@ -38,7 +46,6 @@ const ogImageAlt = usingDefaultOgImage
   : title;
 const pageTitle = `${title} | ${SITE.name}`;
 const isArchive = Astro.url.pathname.replace(/\/+$/, '') === '/archive';
-const isHome = Astro.url.pathname.replace(/\/+$/, '') === '';
 const structuredDataItems = Array.isArray(structuredData)
   ? structuredData
   : structuredData
@@ -61,8 +68,8 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
     <script is:inline data-critical-theme-init data-cfasync="false">
       (() => {
         const root = document.documentElement;
-        const lightBg = 'oklch(98% 0.006 85)';
-        const darkBg = 'oklch(18.5% 0.012 252)';
+        const lightBg = '#e9e7e0';
+        const darkBg = 'oklch(18% 0.008 252)';
         const apply = (isDark) => {
           root.classList.toggle('dark', isDark);
           root.dataset.theme = isDark ? 'dark' : 'light';
@@ -88,53 +95,48 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
         }
 
         // The inline background only bridges the gap before stylesheets arrive; after
-        // load, CSS owns it (including the morning/dusk paper).
+        // load, CSS owns it.
         window.addEventListener('load', () => { root.style.backgroundColor = ''; }, { once: true });
-
-        // 这面墙有时间：按读者本地时刻给 <html> 标注时段，CSS 据此微调光色。
-        const hour = new Date().getHours();
-        if (hour >= 5 && hour < 11) root.dataset.daytime = 'morning';
-        else if (hour >= 16 && hour < 19) root.dataset.daytime = 'dusk';
       })();
     </script>
     <style is:inline data-critical-page-background>
-      /* Light rules sit at zero specificity (:where) so global.css's var(--bg), including the
-         morning/dusk paper, takes over html/body once it loads. Dark rules keep their weight:
+      /* Light rules sit at zero specificity (:where) so global.css's var(--paper) takes over
+         html/body once it loads. Dark rules keep their weight:
          the no-JS dark fallback must still win over the light stylesheet defaults. */
       :where(:root) {
-        background-color: oklch(98% 0.006 85);
+        background-color: #e9e7e0;
         color-scheme: light;
       }
 
       /* Prefer system dark before/without JS (e.g. if a proxy defers the init script). */
       @media (prefers-color-scheme: dark) {
         html:not([data-theme='light']) {
-          background-color: oklch(18.5% 0.012 252);
+          background-color: oklch(18% 0.008 252);
           color-scheme: dark;
         }
 
         html:not([data-theme='light']),
         html:not([data-theme='light']) body {
-          background-color: oklch(18.5% 0.012 252);
+          background-color: oklch(18% 0.008 252);
         }
       }
 
       html,
       body {
         min-height: 100%;
-        background-color: oklch(98% 0.006 85);
+        background-color: #e9e7e0;
       }
 
       html.dark,
       html[data-theme='dark'],
       html.dark body,
       html[data-theme='dark'] body {
-        background-color: oklch(18.5% 0.012 252);
+        background-color: oklch(18% 0.008 252);
         color-scheme: dark;
       }
 
       :where(html[data-theme='light'], html[data-theme='light'] body) {
-        background-color: oklch(98% 0.006 85);
+        background-color: #e9e7e0;
         color-scheme: light;
       }
     </style>
@@ -185,12 +187,13 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
       <script type="application/ld+json" set:html={serializeStructuredData(item)} />
     ))}
 
-    <!-- Self-hosted, subset Latin fonts (see experimental.fonts in astro.config).
-         No preload: LCP text is Chinese (system CJK), so preloading Latin webfonts
-         would compete with LCP for glyphs that only style minor Latin runs. -->
-    <Font cssVariable="--font-outfit" />
-    <Font cssVariable="--font-ibm-plex-serif" />
-    <Font cssVariable="--font-jetbrains-mono" />
+    <!-- Self-hosted Latin subset (fonts in astro.config). Only the 500 weight is preloaded: the
+         wordmark and titles use it above the fold, and a late swap would shift them. -->
+    <Font cssVariable="--font-plex-mono" preload={[{ weight: '500' }]} />
+
+    <!-- Mask images are fetched with CORS, so the preload needs crossorigin to be reused.
+         Until the brush edge arrives the band would end in a straight line. -->
+    <link rel="preload" as="image" href={edge.src} crossorigin />
 
     <!-- KaTeX CSS (math posts only, self-hosted — no third-party render-blocking) -->
     {math && (
@@ -238,7 +241,6 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
         position: relative;
         margin: 0;
         overflow: hidden;
-        border-radius: 4px;
         background: var(--code-bg);
       }
       .livephoto picture,
@@ -272,26 +274,14 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
         gap: 6px;
         padding: 4px 10px 4px 8px;
         border: 0;
-        border-radius: 999px;
-        background: color-mix(in oklab, var(--fg) 72%, transparent);
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        color: var(--bg);
+        background: var(--control);
+        color: var(--ink);
         font-family: var(--font-mono);
-        font-size: 11px;
-        font-weight: 400;
+        font-size: 0.75rem;
         letter-spacing: 0.06em;
         cursor: pointer;
         user-select: none;
         z-index: 3;
-      }
-      html.dark .livephoto-badge {
-        background: color-mix(in oklab, var(--fg) 78%, transparent);
-        color: var(--bg);
-      }
-      .livephoto-badge:focus-visible {
-        outline: 2px solid var(--sun);
-        outline-offset: 2px;
       }
       .livephoto[data-state="playing"] .livephoto-dot {
         animation: livephoto-pulse 1.4s ease-in-out infinite;
@@ -314,38 +304,27 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
 
   <body>
     <a href="#main-content" class="skip-link">跳转到内容</a>
-    <DitherScene article={article} />
-    <div class="site-wrap">
-      <header class="site-header">
-        <a href="/" class="site-logo">Blog.kt</a>
-        <div class="site-header__end">
-          <nav class="site-nav" aria-label="站点">
-            <a href="/archive/" class="site-nav__link" aria-current={isArchive ? 'page' : undefined}>归档</a>
-          </nav>
-          <DarkMode />
-        </div>
-      </header>
+    <Tools kind={sea} toc={toc} />
 
-      <main id="main-content">
+    <div class="page" id="page" style={`--sea-edge: url(${edge.src})`}>
+      <SeaHead kind={sea} />
+
+      {sea !== 'home' && (
+        <header class="site-header wrap">
+          <nav class="links" aria-label="站点">
+            <a href="/" class="site-logo" aria-label="Blog.kt">Blog<span>.</span>kt</a>
+            <a href="/archive/" aria-current={isArchive ? 'page' : undefined}>归档</a>
+            <a href="/rss.xml" class="site-header__rss">rss</a>
+          </nav>
+        </header>
+      )}
+
+      <main id="main-content" class="wrap">
         <slot />
       </main>
 
-      <footer class:list={['site-footer', { 'site-footer--ground': !article }]}>
-        <p>© 2016–{new Date().getFullYear()}{!article && <> · <a href="/archive/">全部归档</a> · <a href="/rss.xml">RSS 订阅</a></>} · 使用 <a href="https://astro.build">Astro</a> 构建</p>
-      </footer>
+      <SeaFoot />
     </div>
-
-    <!--
-      Phones have no fixed scene; the home page ends on a still shoreline below the footer instead.
-      DitherScene's script sets the lazy dither frame into the canvas as stippled ASCII; the
-      image itself stays as the no-JS fallback.
-    -->
-    {isHome && (
-      <div class="shoreline" aria-hidden="true">
-        <img src="/dither/tree.webp" alt="" width="1920" height="670" loading="lazy" decoding="async" />
-        <canvas id="shoreline-ascii"></canvas>
-      </div>
-    )}
 
     <!-- Live Photo behavior (no-op when no [data-livephoto] on page) -->
     <script is:inline>
@@ -424,169 +403,47 @@ const serializeStructuredData = (item: Record<string, unknown>) =>
     transform: translate(-50%, -150%);
     z-index: 1000;
     padding: 0.5rem 1rem;
-    background: var(--sun);
-    color: var(--bg);
-    font-family: var(--font-sans);
-    font-size: var(--text-sm);
-    text-decoration: none;
-    border-radius: 999px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 0.875rem;
     transition: transform 0.18s ease;
   }
 
   .skip-link:focus,
   .skip-link:focus-visible {
     transform: translate(-50%, 0);
-    outline: 2px solid var(--fg);
-    outline-offset: 2px;
   }
 
   .site-header {
-    padding: 1.25rem 0 1rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 1.5rem;
+    padding-top: 1.25rem;
   }
 
-  .site-logo {
-    font-size: var(--text-sm);
-    font-weight: 400;
-    font-family: var(--font-display);
-    color: var(--fg);
-    letter-spacing: 0;
-    transition: color 0.15s;
+  .site-header .links {
+    min-height: 2.25rem;
   }
 
-  .site-logo:hover {
-    color: var(--fg-muted);
+  .site-header .site-logo {
+    border: 0;
+    color: var(--ink);
+    font-size: 1.125rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
   }
 
-  .site-header__end {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
+  .site-logo span {
+    color: var(--accent);
   }
 
-  .site-nav__link {
-    min-height: 2.75rem;
-    min-width: 2.75rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 0.5rem;
-    color: var(--fg-muted);
-    font-size: var(--text-sm);
-    transition: color var(--duration-fast) ease;
-  }
-
-  .site-nav__link:hover {
-    color: var(--sun);
-  }
-
-  .site-nav__link[aria-current='page'] {
-    color: var(--fg);
-  }
-
-  .site-footer {
-    padding: 2.5rem 0 2rem;
-    color: var(--fg-muted);
-    font-size: var(--text-sm);
-  }
-
-  /*
-    Pages with a ground (home, archive, 404) end with room for the sea and beach, the
-    bottom 28% of the scene's min(62vh, 600px) palm frame. Below the footer's last line
-    the scene's band opens (DitherScene), so the beach runs the full width under it.
-  */
-  @media (min-width: 768px) {
-    .site-footer--ground {
-      padding-bottom: calc(2rem + min(17.6vh, 10.625rem));
-    }
-  }
-
-  .site-footer a {
-    position: relative;
-    color: var(--fg-muted);
-    text-decoration: none;
-    transition: color 0.15s;
-  }
-
-  /* Inline footer links get a ~44px tall hit area without loosening the line or the focus ring. */
-  .site-footer a::after {
-    content: '';
-    position: absolute;
-    inset: -0.8rem -0.25rem;
-  }
-
-  .site-footer a:hover {
-    color: var(--sun);
-  }
-
-  /*
-    Phone home: the still palm-and-sea frame as a full-bleed strip under the
-    footer, where no words sit, set in the same stippled ASCII as the desktop
-    scene. The dither image underneath is the no-JS fallback: multiply in
-    light, soft-light at night, with no position or z-index so the blend
-    reaches the paper. Hidden wherever the fixed scene takes over (>= 768px).
-  */
-  .shoreline {
-    display: none;
-  }
-
-  @media not all and (min-width: 768px) {
-    .shoreline {
-      display: block;
-      /*
-        The frame must land on whole device pixels: scaled down, the dither
-        dots collapse into solid shapes. 670 image px tall = 335px at 2x.
-      */
-      height: 335px;
-      overflow: hidden;
-      pointer-events: none;
-    }
-
-    @media (min-resolution: 3dppx) {
-      .shoreline {
-        height: 223.33px;
-      }
-    }
-
-    .shoreline img {
-      display: block;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: right bottom;
-      image-rendering: pixelated;
-      opacity: 0.9;
-      mix-blend-mode: multiply;
-    }
-
-    :global(html.dark) .shoreline img {
-      opacity: 0.78;
-      mix-blend-mode: soft-light;
-    }
-
-    /* Below 2x the strip is still downscaled; smooth it rather than let the dots collapse. */
-    @media (max-resolution: 1.99dppx) {
-      .shoreline img {
-        image-rendering: auto;
-      }
-    }
-
-    /* Once the script has set the frame as stippled ASCII, the canvas replaces the image. */
-    .shoreline canvas {
-      display: none;
-      width: 100%;
-      height: 100%;
-    }
-
-    .shoreline.is-ascii img {
+  @media (max-width: 640px) {
+    /* 给右上角的三个按钮让位；页脚里还有 rss */
+    .site-header__rss {
       display: none;
     }
+  }
 
-    .shoreline.is-ascii canvas {
-      display: block;
+  @media (prefers-reduced-motion: reduce) {
+    .skip-link {
+      transition: none;
     }
   }
 </style>

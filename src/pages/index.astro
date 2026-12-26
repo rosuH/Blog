@@ -1,16 +1,15 @@
 ---
 // src/pages/index.astro
 import Layout from '../layouts/Layout.astro';
-import Bio from '../components/Bio.astro';
-import PostList from '../components/PostList.astro';
-import ArchiveYearPill from '../components/ArchiveYearPill.astro';
+import PostRow from '../components/PostRow.astro';
 import { getCollection } from 'astro:content';
 import { SITE, absoluteUrl } from '../utils/site-info';
-import { getLatestPosts, getArchiveSummary } from '../utils/posts';
+import { formatYearMonth, getArchiveGroups, getLatestPosts, getSummary } from '../utils/posts';
 
 const posts = await getCollection('blog', ({ data }) => !data.draft);
 const latestPosts = getLatestPosts(posts, 5);
-const archiveSummary = getArchiveSummary(posts);
+const archiveGroups = getArchiveGroups(posts);
+const firstYear = archiveGroups.at(-1)?.[0];
 
 const homeUrl = absoluteUrl('/', Astro.site);
 const personId = `${homeUrl}#person`;
@@ -56,214 +55,147 @@ const homeStructuredData = [
 ];
 ---
 
-<Layout title="rosu 的博客" description={SITE.description} structuredData={homeStructuredData}>
-  <section class="home-intro" aria-labelledby="home-intro-title" data-reveal="intro">
-    <Bio />
-    <h1 id="home-intro-title" class="sr-only">rosu 的博客</h1>
-    <blockquote class="tagline">
-      积学以储宝，酌理以富才，研阅以穷照，驯致以绎辞，然后使玄解之宰，寻声律而定墨。
-      <cite>——《文心雕龙·神思》</cite>
-    </blockquote>
+<Layout title="rosu 的博客" description={SITE.description} structuredData={homeStructuredData} sea="home">
+  <section class="hero" aria-labelledby="site-name">
+    <p class="facts hero__facts">WRITING / SINCE {firstYear}</p>
+    <h1 class="wordmark" id="site-name">
+      <span class="sr-only">Blog.kt，rosu 的博客</span>
+      <span aria-hidden="true">Blog<span class="wordmark__dot"><span data-spinner>⠼</span></span>kt</span>
+    </h1>
+    <p class="hero__line">{SITE.description}</p>
+    <nav class="links hero__links" aria-label="站点">
+      <a href="/archive/">归档</a>
+      <a href="/rss.xml">rss</a>
+      <a href={SITE.author.github}>github/rosuH</a>
+      <a href={SITE.author.url}>rosuh.me</a>
+    </nav>
   </section>
 
-  <section class="home-section home-section--recent" id="recent-writing" aria-labelledby="recent-writing-title">
-    <div class="section-head" data-reveal="section-head">
-      <h2 id="recent-writing-title">最近写作</h2>
-    </div>
-
-    <PostList posts={latestPosts} variant="featured" />
+  <section class="recent" aria-labelledby="recent-title">
+    <h2 class="label" id="recent-title">最近</h2>
+    <ul class="rows" role="list">
+      {latestPosts.map((post, index) => (
+        <PostRow
+          href={`/${post.id}/`}
+          title={post.data.title}
+          label={formatYearMonth(post.data.date)}
+          date={post.data.date}
+          desc={getSummary(post)}
+          newest={index === 0}
+        />
+      ))}
+    </ul>
   </section>
 
-  <section class="home-section home-section--archive" aria-labelledby="archive-title">
-    <div class="section-head" data-reveal="section-head">
-      <h2 id="archive-title">归档</h2>
-    </div>
-
-    <a href="/archive/" class="archive-entry">
-      <span class="archive-entry__copy">
-        <span class="archive-entry__title">查看全部归档</span>
-        <span class="archive-entry__meta">
-          {archiveSummary.totalPosts} 篇文章，跨 {archiveSummary.totalYears} 年
-        </span>
-      </span>
-      <span class="archive-entry__years" aria-label={`最近年份：${archiveSummary.recentYears.join('、')}`}>
-        {archiveSummary.recentYears.map((year) => <ArchiveYearPill year={year} />)}
-      </span>
-    </a>
+  <section class="years" aria-labelledby="years-title">
+    <h2 class="label" id="years-title">归档</h2>
+    <ul class="rows" role="list">
+      {archiveGroups.map(([year, yearPosts], index) => (
+        <PostRow
+          href={`/archive/#archive-year-${year}`}
+          title={`${yearPosts.length} 篇`}
+          label={year}
+          desc={yearPosts.map((post) => post.data.title).join('　')}
+          newest={index === 0}
+        />
+      ))}
+    </ul>
   </section>
+
+  <blockquote class="epigraph">
+    积学以储宝，酌理以富才，研阅以穷照，驯致以绎辞，然后使玄解之宰，寻声律而定墨。
+    <cite>——《文心雕龙·神思》</cite>
+  </blockquote>
 </Layout>
 
+<script>
+  // 站名里的点是一个慢慢转的盲文字符，和 rosuh.me 名字后面那个一样
+  const dot = document.querySelector('[data-spinner]');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+  let frame = FRAMES.indexOf('⠼');
+  let timer = 0;
+
+  function sync() {
+    window.clearInterval(timer);
+    if (!dot || reduced.matches || document.hidden) return;
+    timer = window.setInterval(() => {
+      frame = (frame + 1) % FRAMES.length;
+      dot.textContent = FRAMES[frame];
+    }, 90);
+  }
+
+  reduced.addEventListener('change', sync);
+  document.addEventListener('visibilitychange', sync);
+  sync();
+</script>
+
 <style>
-  .sr-only {
+  /* 至少和画一样高（SeaHead 的 680px），列表从纸上开始，站名怎么缩放都不会压到画 */
+  .hero {
+    min-height: 42.75rem;
+    padding-top: 6rem;
+  }
+
+  .hero__facts {
+    font-size: 0.75rem;
+    letter-spacing: 0.28em;
+  }
+
+  .wordmark {
+    margin: 1.625rem 0 0 -0.03em;
+    font-size: clamp(4.25rem, 14vw, 10.5rem);
+    line-height: 0.92;
+    letter-spacing: -0.05em;
+  }
+
+  .wordmark__dot {
+    position: relative;
+    display: inline-block;
+    width: 0.3em;
+  }
+
+  .wordmark__dot span {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+    left: 0.12em;
+    bottom: -0.04em;
+    color: var(--accent);
+    font-size: 0.3em;
+    line-height: 1;
+    letter-spacing: 0;
   }
 
-  .home-intro {
-    max-width: 43rem;
-    margin-bottom: 1.5rem;
-    animation: home-settle 420ms var(--ease-quiet) both;
+  .hero__line {
+    margin-top: 1.875rem;
+    color: var(--soft);
   }
 
-  /* 题句：白墙上的一行小字，只有缩进与淡墨，没有任何描画 */
-  .tagline {
-    margin: 0;
-    max-width: 38rem;
-    padding-left: 1.05rem;
-    color: var(--fg-muted);
-    font-family: var(--font-sans);
-    font-size: var(--text-sm);
-    line-height: 1.85;
-    text-wrap: pretty;
+  .hero__links {
+    margin-top: 1.5rem;
+  }
+
+  .years {
+    padding-top: 4.5rem;
+  }
+
+  .epigraph {
+    max-width: 46em;
+    margin: 4.5rem 0 0;
+    color: var(--soft);
+    font-size: 0.875rem;
     letter-spacing: 0.02em;
   }
 
-  .tagline cite {
+  .epigraph cite {
     display: block;
-    margin-top: 0.375rem;
-    color: var(--fg-subtle);
-    font-family: var(--font-serif);
-    font-size: var(--text-xs);
+    margin-top: 0.25rem;
+    color: var(--muted);
     font-style: normal;
   }
 
-  /* Rows stay near the reading measure so a title and its date read as one line at wide screens */
-  .home-section {
-    max-width: 38rem;
-  }
-
-  .home-section + .home-section {
-    margin-top: 2.75rem;
-  }
-
-  .section-head {
-    display: grid;
-    gap: 0;
-    margin-bottom: 1.15rem;
-  }
-
-  /* section 标题：mono 小字标签，像墙上的铅笔标注 */
-  .section-head h2 {
-    margin: 0;
-    color: var(--fg-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-weight: 400;
-    letter-spacing: 0.14em;
-  }
-
-  .archive-entry {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.75rem 0;
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .archive-entry__copy {
-    display: grid;
-    gap: 0.18rem;
-  }
-
-  .archive-entry__title {
-    color: var(--fg);
-    font-family: var(--font-serif);
-    font-size: var(--text-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    transition:
-      transform var(--duration-fast) var(--ease-quiet),
-      text-shadow var(--duration-fast) ease;
-  }
-
-  .archive-entry:hover .archive-entry__title,
-  .archive-entry:focus-visible .archive-entry__title {
-    transform: translateY(-2px);
-    text-shadow: var(--lift-shadow-text);
-  }
-
-  .archive-entry:active .archive-entry__title {
-    transform: translateY(0);
-    text-shadow: none;
-  }
-
-  .archive-entry__meta {
-    color: var(--fg-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-  }
-
-  .archive-entry__years {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: baseline;
-    gap: 0.75rem;
-  }
-
-  /* 首页归档入口里的年份：小号衬线数字 */
-  .archive-entry :global(.archive-year) {
-    font-size: var(--text-base);
-    font-weight: 600;
-  }
-
-  @keyframes home-settle {
-    from {
-      opacity: 0;
-      transform: translateY(7px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
   @media (max-width: 640px) {
-    .home-intro {
-      max-width: none;
-      margin-bottom: 1.25rem;
-    }
-
-    .tagline {
-      max-width: none;
-      font-size: var(--text-xs);
-      line-height: 1.9;
-    }
-
-    .archive-entry {
-      align-items: flex-start;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    .archive-entry__years {
-      justify-content: flex-start;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .home-intro {
-      animation: none;
-      opacity: 1;
-    }
-
-    .archive-entry__title {
-      transition: none;
-    }
-
-    .archive-entry:hover .archive-entry__title,
-    .archive-entry:focus-visible .archive-entry__title {
-      transform: none;
-      text-shadow: none;
+    .hero {
+      min-height: 29.25rem;
     }
   }
 </style>

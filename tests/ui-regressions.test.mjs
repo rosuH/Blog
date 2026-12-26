@@ -33,15 +33,6 @@ function readSourceTree(...segments) {
     .join('\n');
 }
 
-function readAstroJs() {
-  const astroDir = join(distDir, '_astro');
-  if (!existsSync(astroDir)) return '';
-  return readdirSync(astroDir)
-    .filter((f) => f.endsWith('.js'))
-    .map((f) => readFileSync(join(astroDir, f), 'utf8'))
-    .join('\n');
-}
-
 function countMatches(text, pattern) {
   const matches = text.match(pattern);
   return matches ? matches.length : 0;
@@ -54,196 +45,65 @@ function cssBlock(css, selector) {
   return match[1];
 }
 
-// Runs DitherScene's client script against a fake DOM, fetch, timers and a 60 Hz rAF clock.
-// The 2D contexts are blank (glyphs and frame pixels read back transparent), which is enough to
-// drive loading and playback; the scene canvas records every repaint (clearRect) with its time.
-async function startDitherScene({ article = false, wide = true, reduce = false } = {}) {
-  const { stripTypeScriptTypes } = await import('node:module');
-  const script = readSource('src', 'components', 'DitherScene.astro').match(/<script>([\s\S]*?)<\/script>/)[1];
-  const js = stripTypeScriptTypes(script);
-  const fetched = [];
-  const bitmaps = [];
-  const paints = [];
-  const listeners = new Map();
-  let callbacks = new Map();
-  let timers = [];
-  let rafId = 0;
-  let now = 0;
-  const canvas = (onClear) => {
-    const el = { width: 0, height: 0 };
-    const ctx = {
-      canvas: el,
-      setTransform() {},
-      clearRect: () => onClear?.(),
-      fillText() {},
-      drawImage() {},
-      measureText: () => ({ width: 3.6 }),
-      getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-    };
-    el.getContext = () => ctx;
-    return el;
-  };
-  const elements = {
-    'dither-scene': {
-      dataset: { pageKind: article ? 'article' : 'home', fps: '12' },
-      clientWidth: 1440,
-      clientHeight: 900,
-      querySelector: () => null,
-      style: { setProperty() {} },
-    },
-    'dither-ascii': canvas(() => paints.push(now)),
-  };
-  const flush = () => new Promise((resolve) => setImmediate(resolve));
-  const doc = {
-    hidden: false,
-    documentElement: { classList: { contains: () => false } },
-    fonts: { load: async () => [] },
-    getElementById: (id) => elements[id] ?? null,
-    querySelector: () => null,
-    createElement: () => canvas(),
-    addEventListener: (type, fn) => listeners.set(type, fn),
-  };
-  const env = {
-    document: doc,
-    window: {
-      devicePixelRatio: 2,
-      innerHeight: 900,
-      matchMedia: (query) => ({
-        matches: query.includes('min-width: 768px') ? wide : query.includes('reduce') && reduce,
-        addEventListener() {},
-      }),
-      addEventListener() {},
-    },
-    getComputedStyle: () => ({ fontFamily: 'monospace', fontSize: '16px', getPropertyValue: () => '' }),
-    MutationObserver: class {
-      observe() {}
-    },
-    setTimeout: (fn, ms = 0) => timers.push({ at: now + ms, fn }),
-    clearTimeout() {},
-    fetch: async (url) => {
-      fetched.push(url);
-      await flush();
-      return { ok: true, blob: async () => url };
-    },
-    createImageBitmap: async (url) => {
-      const bitmap = { url, closed: false, close() { this.closed = true; } };
-      bitmaps.push(bitmap);
-      return bitmap;
-    },
-    requestAnimationFrame: (cb) => {
-      callbacks.set(++rafId, cb);
-      return rafId;
-    },
-    cancelAnimationFrame: (id) => callbacks.delete(id),
-  };
-  new Function(...Object.keys(env), js)(...Object.values(env));
-  const advance = async (ms) => {
-    for (const end = now + ms; now < end; ) {
-      await flush();
-      await flush();
-      now += 1000 / 60;
-      const due = timers.filter((t) => t.at <= now);
-      timers = timers.filter((t) => t.at > now);
-      due.forEach((t) => t.fn());
-      await flush();
-      const frame = callbacks;
-      callbacks = new Map();
-      for (const cb of frame.values()) cb(now);
-    }
-  };
-  return {
-    fetched,
-    bitmaps,
-    paints,
-    advance,
-    pendingFrames: () => callbacks.size,
-    setHidden: (hidden) => {
-      doc.hidden = hidden;
-      listeners.get('visibilitychange')?.();
-    },
-  };
+// Every article page, as [slug, html].
+function articlePages() {
+  return readdirSync(distDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(distDir, entry.name, 'index.html')))
+    .map((entry) => [entry.name, readDist(entry.name, 'index.html')])
+    .filter(([, html]) => html.includes('itemprop="articleBody"'));
 }
 
-test('homepage foregrounds recent writing in Chinese with archive grouping hooks', () => {
+test('homepage opens on the wordmark and links, then lists recent posts and every year', () => {
   const html = readDist('index.html');
-  const homeSource = readSource('src', 'pages', 'index.astro');
-  const bioSource = readSource('src', 'components', 'Bio.astro');
 
-  assert.match(html, /最近写作/);
-  assert.match(html, /全部归档/);
+  assert.match(html, /WRITING \/ SINCE 2016/);
+  assert.match(html, /<h1 class="wordmark"[^>]*>\s*<span class="sr-only"[^>]*>Blog\.kt，rosu 的博客<\/span>/);
   assert.match(html, /写 Android、技术，也写生活。/);
-  assert.doesNotMatch(html, /按时间顺序整理的技术与生活笔记。/);
-  assert.doesNotMatch(html, /其余文章按年份整理，方便快速浏览。/);
-  // Header: a plain 归档 text link beside the theme toggle
-  assert.match(html, /<nav class="site-nav" aria-label="站点"[^>]*>\s*<a href="\/archive\/" class="site-nav__link"[^>]*>归档<\/a>/);
-  // Bio: above-the-fold avatar + the one-line site description + visible text links (no icon-only links)
-  assert.match(html, /class="bio-avatar"[^>]*loading="eager"[^>]*fetchpriority="high"/);
-  assert.match(html, /<p class="bio-desc"[^>]*>写 Android、技术，也写生活。<\/p>/);
-  assert.match(html, /<nav class="bio-links" aria-label="作者链接"/);
-  assert.match(html, /class="bio-link"[^>]*>主页<\/a>/);
-  assert.match(html, /class="bio-link"[^>]*>GitHub<\/a>/);
-  assert.match(html, /class="bio-link"[^>]*>X<\/a>/);
-  assert.doesNotMatch(html, /aria-label="GitHub"|aria-label="X"/);
-  assert.doesNotMatch(bioSource, /<svg/);
-  assert.match(html, /data-reveal="intro"/);
-  assert.match(html, /data-stagger="featured-posts"/);
-  assert.match(html, /--item-index: 0/);
-  // One visible date format site-wide: YYYY/MM/DD
-  assert.match(html, /<time class="post-date"[^>]*>\s*\d{4}\/\d{2}\/\d{2}\s*<\/time>/);
-  // Rows stay near the reading measure so a title and its date read as one line
-  assert.match(homeSource, /\.home-section\s*\{\s*max-width:\s*38rem/);
-  // ArchiveYearPill renders .archive-year, so the homepage rule must reach past Astro scoping
-  assert.match(homeSource, /\.archive-entry :global\(\.archive-year\)/);
-  assert.doesNotMatch(homeSource, /\.post-row--featured\s*\{[^}]*background:/s);
-  assert.doesNotMatch(homeSource, /\.tagline\s*\{[^}]*background:/s);
-  assert.doesNotMatch(homeSource, /\.tagline\s*\{[^}]*border-left:/s);
-  assert.doesNotMatch(homeSource, /\.tagline::before/);
+  assert.match(html, /<nav class="links hero__links" aria-label="站点"[^>]*>\s*<a href="\/archive\/"[^>]*>归档<\/a>\s*<a href="\/rss\.xml"[^>]*>rss<\/a>\s*<a href="https:\/\/github\.com\/rosuH"[^>]*>github\/rosuH<\/a>\s*<a href="https:\/\/rosuh\.me"[^>]*>rosuh\.me<\/a>/);
+
+  // 最近: five rows, YYYY.MM, each with a line under its title; only the newest date is accented
+  const recent = html.match(/<section class="recent"[\s\S]*?<\/section>/)[0];
+  assert.equal(countMatches(recent, /<time class="row__date(?: row__date--now)?" datetime="[^"]+">\d{4}\.\d{2}<\/time>/g), 5);
+  assert.equal(countMatches(recent, /row__date--now/g), 1);
+  assert.equal(countMatches(recent, /<span class="row__desc">[^<]+<\/span>/g), 5);
+  assert.match(recent, /<span class="row__desc">我关掉了 GitHub Copilot 自动补全<\/span>/);
+
+  // 归档: one row per year that leads to that year on the archive page
+  const years = html.match(/<section class="years"[\s\S]*?<\/section>/)[0];
+  assert.match(years, /href="\/archive\/#archive-year-2021"[\s\S]*?6 篇/);
+  assert.match(years, /href="\/archive\/#archive-year-2016"[\s\S]*?2 篇/);
+  const archive = readDist('archive', 'index.html');
+  for (const [, id] of years.matchAll(/href="\/archive\/#([^"]+)"/g)) assert.ok(archive.includes(`id="${id}"`), id);
 });
 
-test('homepage links to archive without rendering the full historical index', () => {
-  const html = readDist('index.html');
-  const homeSource = readSource('src', 'pages', 'index.astro');
-
-  assert.match(html, /href="\/archive\/"/);
-  assert.match(html, /查看全部归档/);
-  assert.doesNotMatch(html, /id="archive-year-2018"/);
-  assert.doesNotMatch(html, /id="archive-year-2016"/);
-  assert.doesNotMatch(homeSource, /archiveGroups\.map/);
-  assert.match(homeSource, /getArchiveSummary/);
-});
-
-test('archive page renders the complete historical index by year', () => {
+test('archive lists every post under its year with MM.DD and its length', () => {
   const html = readDist('archive', 'index.html');
-  const archiveSource = readSource('src', 'pages', 'archive.astro');
-  const postsHelper = readSource('src', 'utils', 'posts.ts');
+  const rows = countMatches(html, /class="row row--slim"/g);
 
-  assert.match(html, /完整归档/);
-  assert.match(html, /id="archive-year-2021"/);
-  assert.match(html, /id="archive-year-2016"/);
+  assert.match(html, /<h1 class="display display--short"[^>]*>归档<\/h1>/);
+  assert.match(html, new RegExp(`${rows} 篇 / 2016-2026`));
+  assert.equal(rows, articlePages().length);
+  assert.equal(countMatches(html, /<time class="row__date" datetime="[^"]+">\d{2}\.\d{2}<\/time>/g), rows);
+  assert.equal(countMatches(html, /<span class="row__count">\d+ 字<\/span>/g), rows);
   assert.match(html, /SparseArray 简介/);
   assert.match(html, /启用 HTTPS 札记/);
-  assert.match(html, /<time[^>]+datetime="2021-07-23T/);
-  // Rows keep MM/DD: the year is the pinned group heading
-  assert.match(html, /<time class="post-date"[^>]*>\s*\d{2}\/\d{2}\s*<\/time>/);
-  // No English eyebrow over the title; the header nav marks where the reader is
-  assert.doesNotMatch(html, /archive-page__eyebrow/);
-  assert.match(html, /class="site-nav__link" aria-current="page"[^>]*>归档<\/a>/);
-  assert.match(archiveSource, /getArchiveGroups/);
-  assert.match(postsHelper, /export function getSortedPosts/);
-  assert.match(postsHelper, /export function getLatestPosts/);
-  assert.match(postsHelper, /export function getArchiveGroups/);
-  assert.match(postsHelper, /export function getArchiveSummary/);
-  assert.match(postsHelper, /export function getSeriesAdjacent/);
+  // The header marks where the reader is
+  assert.match(html, /<a href="\/archive\/" aria-current="page"[^>]*>归档<\/a>/);
 });
 
-test('article page renders a single h1 and Chinese post navigation labels', () => {
-  const html = readDist('Manifesto-for-Minimalist-Software-Engineers-CN', 'index.html');
-  const js = readAstroJs();
+test('article head states date and length above a title that breaks between words', () => {
+  const html = readDist('2026-04-25-year-end-summary', 'index.html');
+  const css = readSource('src', 'styles', 'global.css');
+  const head = html.match(/<header class="article-header"[\s\S]*?<\/header>/)[0];
 
-  assert.equal(countMatches(html, /<h1\b/g), 1);
-  assert.doesNotMatch(html, /Earlier|Later/);
-  assert.match(html, /上一篇|下一篇/);
-  assert.match(html + js, /已复制/);
+  assert.match(head, /<time datetime="2026-04-25T[^"]+" itemprop="datePublished"[^>]*>2026\.04\.25<\/time>\s*\/\s*\d+ 字/);
+  assert.match(head, /<h1 class="display" itemprop="headline"[^>]*>年终总结的总结：2022-2025<\/h1>/);
+  assert.match(cssBlock(css, '.display'), /word-break:\s*keep-all;\s*overflow-wrap:\s*anywhere/);
+  // Tags sit on paper after the text, never on the painting
+  for (const [slug, page] of articlePages()) {
+    const tags = page.indexOf('class="article-tags"');
+    assert.ok(tags === -1 || tags > page.indexOf('itemprop="articleBody"'), slug);
+  }
 });
 
 test('every built page renders exactly one h1; posts written with # chapters are demoted below the title', () => {
@@ -259,19 +119,12 @@ test('every built page renders exactly one h1; posts written with # chapters are
   assert.match(readDist('web-view-ad-blocker', 'index.html'), /<h2\b[^>]*>前言<\/h2>/);
 });
 
-test('404 page provides a strong recovery path back into content', () => {
+test('404 page leads back into the content', () => {
   const html = readDist('404.html');
-  const notFoundSource = readSource('src', 'pages', '404.astro');
 
-  // Two quiet text links; no solid button, no duplicate 查看最新文章, no kicker
-  assert.match(html, /<a href="\/" class="not-found-link"[^>]*>返回首页<\/a>/);
-  assert.match(html, /<a href="\/archive\/" class="not-found-link"[^>]*>全部归档<\/a>/);
-  assert.doesNotMatch(html, /查看最新文章|not-found-primary|not-found-kicker/);
-  assert.match(html, /最近文章/);
-  assert.match(html, /<time[^>]+class="recovery-date"[^>]*>\s*\d{4}\/\d{2}\/\d{2}\s*<\/time>/);
-  // Serif numerals; recovery rows are visible even where the entrance animation does not run
-  assert.match(notFoundSource, /\.not-found h1\s*\{[^}]*font-family:\s*var\(--font-display\)/);
-  assert.doesNotMatch(notFoundSource, /\.recovery-post\s*\{[^}]*opacity:\s*0/);
+  assert.match(html, /<h1 class="display display--short"[^>]*>404<\/h1>/);
+  assert.match(html, /<a href="\/"[^>]*>返回首页<\/a>\s*<a href="\/archive\/"[^>]*>全部归档<\/a>/);
+  assert.equal(countMatches(html, /<li>\s*<a href="[^"]+" class="row"/g), 3);
 });
 
 test('build emits the expected article route', () => {
@@ -314,353 +167,217 @@ test('theme and page background are initialized before stylesheet discovery', ()
   assert.ok(themeInit < firstStylesheet, 'theme init must run before stylesheet discovery');
   assert.ok(backgroundInit < firstStylesheet, 'critical background must be inline before stylesheet discovery');
   assert.match(headBeforeStyles, /html\.dark/);
-  assert.match(headBeforeStyles, /background-color:\s*oklch\(98% 0\.006 85\)/);
-  assert.match(headBeforeStyles, /background-color:\s*oklch\(18\.5% 0\.012 252\)/);
+  assert.match(headBeforeStyles, /background-color:\s*#e9e7e0/);
+  assert.match(headBeforeStyles, /background-color:\s*oklch\(18% 0\.008 252\)/);
   // Cloudflare Rocket Loader rewrites scripts unless data-cfasync="false".
   assert.match(headBeforeStyles, /data-critical-theme-init[^>]*data-cfasync="false"|data-cfasync="false"[^>]*data-critical-theme-init/);
   assert.match(headBeforeStyles, /prefers-color-scheme:\s*dark/);
   assert.match(headBeforeStyles, /style\.backgroundColor/);
-  // After load CSS owns the background (incl. morning/dusk paper): the colour literals live only in Layout
+  // After load CSS owns the background: the colour literals live only in Layout
   assert.match(layoutSource, /window\.addEventListener\('load', \(\) => \{ root\.style\.backgroundColor = ''; \}/);
   assert.match(darkModeSource, /root\.style\.backgroundColor = ''/);
   assert.doesNotMatch(darkModeSource, /oklch\(/);
 });
 
-test('dither scene sets two still dither frames as a moving stippled ASCII scene on one canvas', () => {
-  const source = readSource('src', 'components', 'DitherScene.astro');
-  const layoutSource = readSource('src', 'layouts', 'Layout.astro');
-  const homeHtml = readDist('index.html');
-  const articleHtml = readDist('2026-04-25-year-end-summary', 'index.html');
-
-  assert.match(layoutSource, /DitherScene/);
-  assert.doesNotMatch(layoutSource, /BambooShadow/);
-  // Two still 1-bit frames are the only source; the motion is made in code, so no frame sequence
-  assert.match(source, /load\('\/dither\/cloud\.webp'\)/);
-  assert.match(source, /load\('\/dither\/tree\.webp'\)/);
-  assert.doesNotMatch(source, /\/frame-/);
-  assert.match(source, /createImageBitmap/);
-  assert.match(homeHtml, /<canvas id="dither-ascii"/);
-  assert.match(articleHtml, /<canvas id="dither-ascii"/);
-  // Many clouds cut from the cloud frame drift across at their own speeds; the palm sways and the
-  // swash runs up the beach in a baked loop
-  assert.match(source, /const PIECES = \[/);
-  assert.match(source, /cl\.x0 \+ cl\.v \* t/);
-  assert.match(source, /swashAmp\[y\] \* swashX\[x\]/);
-  assert.match(source, /dx = lean \* bend\[y\]/);
-  // Stippling: dot-like marks only (no strokes, slashes or brackets), broken up by a 4×4 Bayer order
-  const chars = source.match(/const CHARS = \[([^\]]*)\]/)[1];
-  assert.doesNotMatch(chars, /[/\\|()<>#=+~_^-]/);
-  assert.match(source, /const BAYER = \[0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5\]/);
-  // The CSS moon disc and halo are gone: the moon is set in the same marks, never on articles
-  assert.doesNotMatch(source, /dither-moon/);
-  assert.match(source, /if \(!article && W >= 1280\)/);
-  // Phones get no fixed scene: hidden below 768px, and the script fetches nothing there
-  assert.match(source, /@media not all and \(min-width: 768px\)\s*\{\s*#dither-scene\s*\{\s*display:\s*none/);
-  assert.match(source, /matchMedia\('\(min-width: 768px\)'\)/);
-  // ...instead the home page ends on a still shoreline under the footer, shown only below 768px:
-  // the lazy dither frame is the source (and the no-JS fallback), the canvas carries the ASCII
-  assert.match(homeHtml, /<div class="shoreline"[^>]*aria-hidden="true"[^>]*>\s*<img src="\/dither\/tree\.webp" alt=""[^>]*loading="lazy"[^>]*>\s*<canvas id="shoreline-ascii"/);
-  assert.ok(homeHtml.indexOf('class="shoreline"') > homeHtml.indexOf('class="site-footer"'), 'shoreline must come after the footer');
-  assert.doesNotMatch(articleHtml, /class="shoreline"/);
-  assert.match(layoutSource, /\.shoreline\s*\{\s*display:\s*none;\s*\}/);
-  assert.match(layoutSource, /@media not all and \(min-width: 768px\)\s*\{\s*\.shoreline\s*\{\s*display:\s*block/);
-  assert.match(layoutSource, /\.shoreline\.is-ascii img\s*\{\s*display:\s*none/);
-  // No img.src frame swapping (causes decode flicker)
-  assert.doesNotMatch(source, /\.src\s*=/);
-});
-
-test('dither scene lives in the page margins at full strength', () => {
-  const source = readSource('src', 'components', 'DitherScene.astro');
-
-  // A horizontal mask keeps every scene pixel (dots, moon, light) out of the reading band
-  assert.match(source, /-webkit-mask-image:\s*var\(--scene-mask\)/);
-  assert.match(source, /\n\s*mask-image:\s*var\(--scene-mask\)/);
-  assert.match(source, /--scene-safe:\s*var\(--media-width\)/);
-  assert.match(source, /#dither-scene\[data-page-kind='article'\]\s*\{[^}]*--scene-safe:\s*var\(--content-width\)/);
-  assert.match(source, /@media \(min-width: 1180px\)\s*\{\s*#dither-scene\[data-page-kind='article'\]\s*\{\s*--scene-pad-right:\s*15\.5rem/);
-  // The band follows each page's real text: home stops 38rem past the text start, archive hugs the 700px column
-  assert.match(readDist('index.html'), /id="dither-scene"[^>]*data-page-kind="home"/);
-  assert.match(readDist('archive', 'index.html'), /id="dither-scene"[^>]*data-page-kind="archive"/);
-  assert.match(readDist('404.html'), /id="dither-scene"[^>]*data-page-kind="page"/);
-  assert.match(source, /#dither-scene\[data-page-kind='home'\]\s*\{[^}]*--scene-end:[^}]*38rem/);
-  assert.match(source, /#dither-scene\[data-page-kind='archive'\]\s*\{[^}]*--scene-start:[^}]*var\(--content-width\)[^}]*--scene-end:[^}]*var\(--content-width\)/);
-  // Light prints like the old 0.9 multiply; at night the same marks are a dim moonlit grey. No blur.
-  assert.match(source, /alpha: dark \? \[0, 0\.2, 0\.32, 0\.46\] : \[0, 0\.46, 0\.68, 0\.86\]/);
-  assert.doesNotMatch(source, /blur\(/);
-  // The moon sits in the right gutter beyond the 980px column, below the header line, sized to
-  // what is left of the gutter after the band's feather, so the mask never cuts it
-  assert.match(source, /const size = clamp\(W \/ 2 - media \/ 2 - 2\.5 \* rem - right - rem, 0, 8\.5 \* rem\)/);
-  assert.match(source, /const top = clamp\(H \* 0\.11, 5\.5 \* rem, 8 \* rem\)/);
-  // Nothing is set above the header line
-  assert.match(source, /top: 4\.75 \* rem/);
-  // Below the footer's last line the band opens, so the beach runs the full width at the end of
-  // the page: a second mask layer tracks that line, and pages with a ground leave room for it
-  assert.match(source, /--ground-mask: linear-gradient\(to bottom, transparent var\(--ground-top\)/);
-  assert.match(source, /mask-image: var\(--scene-mask\), var\(--ground-mask\)/);
-  assert.match(source, /setProperty\('--ground-top'/);
-  const layoutSource = readSource('src', 'layouts', 'Layout.astro');
-  assert.match(layoutSource, /@media \(min-width: 768px\)\s*\{\s*\.site-footer--ground\s*\{\s*padding-bottom: calc\(2rem \+ min\(17\.6vh, 10\.625rem\)\)/);
-  assert.match(readDist('index.html'), /<footer class="site-footer site-footer--ground"/);
-  assert.match(readDist('2026-04-25-year-end-summary', 'index.html'), /<footer class="site-footer"/);
-});
-
-test('dither scene keeps flowing while visible, pauses with the tab, and holds still under reduced motion', async () => {
-  const home = await startDitherScene();
-  await home.advance(10000);
-
-  // Each still frame is fetched exactly once, and nothing else
-  assert.deepEqual([...home.fetched].sort(), ['/dither/cloud.webp', '/dither/tree.webp']);
-  // A decoded bitmap lives only while its pixels are read
-  assert.equal(home.bitmaps.length, 2);
-  assert.ok(home.bitmaps.every((bitmap) => bitmap.closed));
-  // Still flowing after 10 s: 12 repaints a second, and the loop is still scheduled
-  const lastFive = home.paints.filter((at) => at > 5000).length;
-  assert.ok(lastFive >= 55 && lastFive <= 62, `expected ~60 repaints in 5 s, got ${lastFive}`);
-  assert.ok(home.pendingFrames() > 0);
-
-  // A hidden tab stops the loop outright; showing it again resumes
-  home.setHidden(true);
-  const before = home.paints.length;
-  await home.advance(2000);
-  assert.equal(home.paints.length, before);
-  assert.equal(home.pendingFrames(), 0);
-  home.setHidden(false);
-  await home.advance(1000);
-  assert.ok(home.paints.length - before >= 10);
-
-  // Articles are sky-only (the clouds still drift); phones fetch nothing and draw nothing
-  const article = await startDitherScene({ article: true });
-  await article.advance(3000);
-  assert.deepEqual(article.fetched, ['/dither/cloud.webp']);
-  assert.ok(article.paints.filter((at) => at > 2000).length >= 10);
-  const phone = await startDitherScene({ wide: false });
-  await phone.advance(1000);
-  assert.deepEqual(phone.fetched, []);
-  assert.deepEqual(phone.paints, []);
-
-  // Reduced motion: the two stills only, painted as soon as they are set, then nothing moves
-  const still = await startDitherScene({ reduce: true });
-  await still.advance(3000);
-  assert.deepEqual([...still.fetched].sort(), ['/dither/cloud.webp', '/dither/tree.webp']);
-  assert.ok(still.paints.length > 0 && still.paints.every((at) => at < 500));
-  assert.equal(still.pendingFrames(), 0);
-});
-
-test('color system is a near-monochrome sunlit wall with a single sun amber', () => {
+test('the sea is at the head and the foot of every page, and nothing is painted behind the text', () => {
   const css = readSource('src', 'styles', 'global.css');
-  const homeSource = readSource('src', 'pages', 'index.astro');
-  const layoutSource = readSource('src', 'layouts', 'Layout.astro');
-  const articleSource = readSource('src', 'pages', '[slug].astro');
+  const pages = { 'index.html': 'home', 'archive/index.html': 'archive', '404.html': 'archive', '2021_summary/index.html': 'read' };
 
-  // 近单色：暖白纸 + 墨色 + 唯一的阳光琥珀
-  assert.match(css, /--sun:\s+oklch\(44% 0\.11 70\)/);
-  assert.match(css, /--paper:\s+oklch\(98% 0\.006 85\)/);
-  assert.match(css, /--accent:\s+var\(--sun\)/);
-  assert.match(css, /--bg:\s+var\(--paper\)/);
-  // 比 --fg-muted（49%）浅一档，且对三种纸色都 ≥ 4.5:1；54% 是同时满足两点的最浅值
-  // （57% 在纸面上只有 4.21:1，黄昏纸 4.11:1）
-  assert.match(css, /--fg-subtle:\s+oklch\(54% 0\.012 250\)/);
-  // 唯一的装饰物理：升起 + 投向左下的影子
-  assert.match(css, /--lift-shadow:/);
-  assert.match(css, /--lift-shadow-text:/);
-  assert.match(css, /\.post-link:hover \.post-title,\s*\.post-link:focus-visible \.post-title\s*\{[\s\S]*?translateY\(-2px\)/);
-  assert.match(css, /\.post-link:hover \.post-title,\s*\.post-link:focus-visible \.post-title\s*\{[\s\S]*?text-shadow:\s*var\(--lift-shadow-text\)/);
-  // 禁止任何"画上去"的痕迹：涂鸦遮罩、列表分隔线、年份胶囊（页边 dither 的遮罩只写在 DitherScene 里）
-  assert.doesNotMatch(css, /scribble/);
-  assert.doesNotMatch(css, /mask-image/);
-  assert.doesNotMatch(css, /\.post-row\s*\{[^}]*border/);
-  assert.doesNotMatch(css, /\.archive-year::before/);
-  assert.doesNotMatch(css, /\.archive-year::after/);
-  assert.doesNotMatch(homeSource, /mask-image/);
-  // 正文链接不只靠颜色：1px 下划线、偏移 0.25em、琥珀 45%；hover / 聚焦时升到满色
-  assert.match(css, /\.prose a\s*\{[^}]*text-decoration:\s*underline;\s*text-decoration-thickness:\s*1px;\s*text-underline-offset:\s*0\.25em;\s*text-decoration-color:\s*color-mix\(in oklab, var\(--sun\) 45%, transparent\)/);
-  assert.match(css, /\.prose a:not\(:has\(> img\)\):hover,\s*\.prose a:not\(:has\(> img\)\):focus-visible\s*\{[^}]*text-decoration-color:\s*var\(--sun\)/);
-  // 列表标题是衬线大字，条目间只有留白
-  assert.match(css, /\.post-title\s*\{[\s\S]*?font-family:\s*var\(--font-serif\)/);
-  assert.match(css, /\.post-row \+ \.post-row\s*\{[^}]*margin-top/);
-  // 年份是纯排版数字；琥珀只给能点的年份，不可点的年份和文章标签用中性墨色
-  assert.match(css, /a\.archive-year\s*\{\s*color:\s*var\(--sun\)/);
-  assert.match(css, /span\.archive-year\s*\{\s*color:\s*var\(--fg-muted\)/);
-  assert.match(css, /\.archive-year\s*\{[\s\S]*?font-family:\s*var\(--font-serif\)/);
-  assert.match(articleSource, /\.article-tag\s*\{[^}]*color:\s*var\(--fg-muted\)/);
-  // 这面墙有时间：光色随本地时刻微调
-  assert.match(layoutSource, /dataset\.daytime = 'morning'/);
-  assert.match(layoutSource, /dataset\.daytime = 'dusk'/);
-  assert.match(css, /html:not\(\.dark\)\[data-daytime='dusk'\]/);
-  assert.match(homeSource, /home-section--recent/);
+  for (const [page, picture] of Object.entries(pages)) {
+    const html = readDist(...page.split('/'));
+    const head = html.match(/<div class="sea-head[\s\S]*?<\/div>\s*<\/div>/)[0];
+    const foot = html.match(/<footer class="sea-foot"[\s\S]*?<\/footer>/)[0];
+
+    // Decoration: hidden from assistive tech, empty alt. The head is the LCP image, the foot is lazy
+    assert.match(head, /^<div class="sea-head[^"]*" aria-hidden="true"/, page);
+    assert.match(head, new RegExp(`src="/_astro/${picture}\\.[^"]+\\.webp"`), page);
+    assert.match(head, /<img[^>]+ alt(?:=""|(?=[\s>]))/, page);
+    assert.match(head, /loading="eager"/, page);
+    assert.match(head, /fetchpriority="high"/, page);
+    assert.match(head, /srcset="[^"]+960w, [^"]+1440w, [^"]+2160w"/, page);
+    // The turning dot in the wordmark repaints every 90ms and starves async decoding
+    assert.match(head, /decoding="sync"/, page);
+    assert.match(foot, /<img[^>]+ alt(?:=""|(?=[\s>]))/, page);
+    assert.match(foot, /<img[^>]+loading="lazy"/, page);
+    assert.match(foot, /© 2016-\d{4} ROSU/, page);
+    assert.match(foot, /<a href="\/archive\/"[^>]*>归档<\/a>\s*<a href="\/rss\.xml"[^>]*>rss<\/a>\s*<a href="https:\/\/astro\.build"[^>]*>Astro<\/a>/, page);
+
+    // The brush mask is preloaded with the URL the page uses, in CORS mode like CSS masks
+    const mask = html.match(/--sea-edge:\s*url\(([^)]+)\)/)[1];
+    assert.match(html, new RegExp(`<link rel="preload" as="image" href="${mask}" crossorigin`), page);
+    assert.ok(existsSync(join(distDir, mask)), mask);
+  }
+
+  // Paper is one flat colour: no texture, shadow or gradient outside the veil over the painting
+  assert.doesNotMatch(css, /box-shadow|text-shadow|background-image|blur\(/);
+  assert.equal(countMatches(css, /linear-gradient/g), countMatches(css, /--veil: linear-gradient/g));
+  assert.match(css, /html\.dark \.sea-img\s*\{\s*filter:\s*brightness\(0\.56\) saturate\(0\.76\)/);
 });
 
-test('quiet archive visual system uses shared list and year hooks', () => {
+test('只看海 hides the page from assistive tech, fetches its picture lazily, and Esc brings the words back', () => {
+  const html = readDist('2021_summary', 'index.html');
+  const source = readSource('src', 'components', 'Tools.astro');
+
+  assert.match(html, /<button type="button" class="tool tool--sea" id="sea-toggle" aria-label="只看海"/);
+  assert.match(html, /<div class="sea-full" aria-hidden="true"[^>]*>\s*<img[^>]*loading="lazy"/);
+  assert.match(source, /\.sea-full\s*\{\s*display:\s*none/);
+  assert.match(source, /page\?\.toggleAttribute\('inert', on\)/);
+  assert.match(source, /event\.key === 'Escape'/);
+  assert.match(source, /'回到文字'/);
+});
+
+test('tokens match the design document, and every copy outside global.css matches the tokens', () => {
   const css = readSource('src', 'styles', 'global.css');
-  const homeSource = readSource('src', 'pages', 'index.astro');
-  const archiveSource = readSource('src', 'pages', 'archive.astro');
-  const postListSource = readSource('src', 'components', 'PostList.astro');
-  const yearPillSource = readSource('src', 'components', 'ArchiveYearPill.astro');
+  const design = readSource('DESIGN.md');
+  const token = (name, dark) => {
+    const block = css.match(dark ? /html\.dark\s*\{([^}]*)\}/ : /:root\s*\{([^}]*)\}/)[1];
+    return block.match(new RegExp(`--${name}:\\s+([^;]+);`))[1];
+  };
+  const names = ['paper', 'ink', 'soft', 'muted', 'accent', 'accent-strong', 'leaf', 'rule', 'code-bg', 'control', 'popover'];
 
-  // 旧的别名 token 已删除，全站不得再引用
-  assert.doesNotMatch(readSourceTree('src'), /--(?:avatar-(?:blue|peach)|support|divider-(?:soft|warm)|accent-soft)\b/);
-  assert.match(css, /--control-paper:/);
-  // 列表没有分隔线，条目间只有留白
-  assert.doesNotMatch(css, /\.post-row\s*\{[^}]*border-top/);
-  assert.match(css, /\.post-row \+ \.post-row\s*\{[^}]*margin-top/);
-  // 年份是纯排版数字，不再是手绘胶囊
-  assert.doesNotMatch(css, /\.archive-year::before/);
-  assert.doesNotMatch(css, /\.archive-year::after/);
-  // 归档页年份钉在左列做路标
-  assert.match(archiveSource, /\.archive-year-heading\s*\{[\s\S]*?position:\s*sticky/);
-  assert.match(postListSource, /post-list--featured/);
-  assert.match(postListSource, /post-list--archive/);
-  assert.match(yearPillSource, /class="archive-year"/);
-  assert.match(homeSource, /archive-entry/);
-  assert.match(archiveSource, /archive-groups--full/);
+  for (const name of names) {
+    assert.ok(design.includes(`  ${name}: "${token(name)}"`), `${name}: ${token(name)}`);
+    assert.ok(design.includes(`  ${name}-dark: "${token(name, true)}"`), `${name}-dark: ${token(name, true)}`);
+  }
+  for (const [theme, dark] of [['light', false], ['dark', true]]) {
+    const giscus = readSource('public', 'giscus', `${theme}.css`);
+    for (const name of ['paper', 'ink', 'muted', 'accent', 'accent-strong']) {
+      assert.ok(giscus.includes(`--site-${name}: ${token(name, dark)};`), `giscus ${theme} --site-${name}`);
+    }
+  }
+  // Old /blog/ redirect pages paint the site paper and ink, dark mode included
+  const redirect = readDist('blog', 'lets-using-https', 'index.html');
+  assert.match(redirect, /<meta name="color-scheme" content="light dark"/);
+  for (const name of ['paper', 'ink']) {
+    assert.ok(redirect.includes(token(name)) && redirect.includes(token(name, true)), `redirect ${name}`);
+  }
+  // Tokens of the earlier designs stay deleted
+  assert.doesNotMatch(readSourceTree('src'), /--(?:sun|lift-shadow|fg|bg|avatar|support|divider)\b/);
 });
 
-test('closed overlays are inert and floating controls meet touch target size', () => {
-  const articleSource = readSource('src', 'pages', '[slug].astro');
+test('one Latin typeface in two weights; Chinese keeps its own punctuation', () => {
+  const config = readSource('astro.config.mjs');
   const css = readSource('src', 'styles', 'global.css');
-  const bioSource = readSource('src', 'components', 'Bio.astro');
+  const html = readDist('index.html');
+  const tree = readSourceTree('src', 'components') + readSourceTree('src', 'layouts') + css
+    + readSource('src', 'pages', 'index.astro') + readSource('src', 'pages', '[slug].astro') + readSource('src', 'pages', 'archive.astro');
 
-  assert.match(articleSource, /id="img-lightbox"[^>]+aria-hidden="true"[^>]+inert/);
-  assert.match(articleSource, /lightbox\.removeAttribute\('inert'\)/);
-  assert.match(articleSource, /lightbox\.setAttribute\('inert', ''\)/);
-  assert.match(articleSource, /is-pointer-open/);
-  assert.match(articleSource, /event\.detail > 0/);
-  assert.match(articleSource, /\.img-lightbox\.is-pointer-open \.img-lightbox__img:focus-visible/);
-  assert.match(articleSource, /tocMobile\.setAttribute\('inert', ''\)/);
-  assert.match(articleSource, /tocMobile\.removeAttribute\('inert'\)/);
-  assert.match(articleSource, /tocTrigger\.setAttribute\('aria-controls', 'mobile-toc'\)/);
-  // Standalone images open through a real button, so the keyboard reaches the lightbox
-  assert.match(articleSource, /'\.media-figure:not\(\.livephoto\) \.media-zoom'/);
-  // The closed lightbox <img> has no src at all (not even src=""): set on open, removed on close
-  assert.match(articleSource, /<img class="img-lightbox__img" alt="" tabindex="0" \/>/);
-  assert.match(articleSource, /lbImg\.removeAttribute\('src'\)/);
-  // TOC: right after the header in tab order; a jump updates the hash and moves focus to the heading
-  assert.match(articleSource, /prose\.parentNode\?\.insertBefore\(tocAside, prose\)/);
-  assert.match(articleSource, /history\.replaceState\(null, '', `#\$\{id\}`\)/);
-  assert.match(articleSource, /heading\.focus\(\{ preventScroll: true \}\)/);
-
-  const quietControl = cssBlock(css, '.quiet-control');
-  const tocTrigger = cssBlock(css, '.toc-trigger');
-  const tocMobileClose = cssBlock(css, '.toc-mobile__close');
-  const backToTop = cssBlock(css, '.back-to-top');
-  const copyBtn = cssBlock(css, '.copy-btn');
-  const bioLink = cssBlock(bioSource, '.bio-link');
-
-  assert.match(quietControl, /background:\s*var\(--control-paper\)/);
-  assert.match(tocTrigger, /min-height:\s*2\.75rem/);
-  assert.match(tocTrigger, /background:\s*var\(--control-paper\)/);
-  assert.match(tocMobileClose, /width:\s*2\.75rem;[\s\S]*height:\s*2\.75rem/);
-  assert.match(backToTop, /width:\s*2\.75rem;[\s\S]*height:\s*2\.75rem/);
-  assert.match(backToTop, /background:\s*var\(--control-paper\)/);
-  assert.match(copyBtn, /background:\s*var\(--control-paper\)/);
-  assert.match(bioLink, /min-height:\s*2\.75rem;[\s\S]*min-width:\s*2\.75rem/);
-  assert.doesNotMatch(tocTrigger, /backdrop-filter:\s*blur/);
-  assert.doesNotMatch(backToTop, /backdrop-filter:\s*blur/);
-  assert.doesNotMatch(tocTrigger, /color:\s*var\(--bg\)/);
-  assert.doesNotMatch(backToTop, /color:\s*var\(--bg\)/);
-  // Invisible controls cannot take focus; the drawer's close button sits in thumb reach, bottom-right
-  assert.match(backToTop, /visibility:\s*hidden/);
-  assert.match(cssBlock(css, '.back-to-top.is-visible'), /visibility:\s*visible/);
-  assert.match(tocMobileClose, /bottom:\s*max\(0\.85rem, env\(safe-area-inset-bottom\)\)/);
-  assert.doesNotMatch(tocMobileClose, /\btop:/);
+  assert.equal(countMatches(config, /provider: fontProviders/g), 1);
+  assert.match(config, /name: 'IBM Plex Mono',[^}]*weights: \[400, 500\],/);
+  assert.equal(countMatches(html, /<link rel="preload"[^>]*as="font"/g), 1);
+  // 600 is only for Chinese bold in prose; the Latin beside it must not be a synthesised bold
+  assert.deepEqual([...new Set(tree.match(/font-weight:\s*\d+/g))].sort(), ['font-weight: 400', 'font-weight: 500', 'font-weight: 600']);
+  assert.equal(countMatches(tree, /font-weight:\s*600/g), 1);
+  assert.match(css, /\.prose strong\s*\{\s*font-weight:\s*600/);
+  assert.match(css, /font-synthesis-weight:\s*none/);
+  assert.match(css, /font-family:\s*'CJK Punctuation';[^}]*unicode-range:\s*U\+B7, U\+2014, U\+2018-2019, U\+201C-201D, U\+2026/);
+  assert.match(css, /--font-text:\s*'CJK Punctuation', var\(--font-mono\)/);
+  // Prose is start-aligned and keeps h2 > h3 > h4 on phones too
+  assert.doesNotMatch(css, /text-align:\s*justify/);
+  assert.match(css, /\.prose h2 \{ font-size: 1\.375rem; \}\s*\.prose h3 \{ font-size: 1\.1875rem; \}\s*\.prose :is\(h4, h5, h6\) \{ font-size: 1\.03125rem; \}/);
 });
 
-test('motion system stays quiet and ink-like', () => {
-  const css = readSource('src', 'styles', 'global.css');
-  const homeSource = readSource('src', 'pages', 'index.astro');
-  const articleSource = readSource('src', 'pages', '[slug].astro');
-  const darkModeSource = readSource('src', 'components', 'DarkMode.astro');
-
-  assert.match(css, /--ease-quiet:\s+cubic-bezier/);
-  assert.match(homeSource, /@keyframes home-settle/);
-  assert.doesNotMatch(homeSource, /ink-line-reveal/);
-  assert.doesNotMatch(homeSource, /quote-stroke-reveal/);
-  assert.match(css, /transform var\(--duration-fast\) var\(--ease-quiet\)/);
-  assert.doesNotMatch(articleSource, /prose\.style\.opacity/);
-  assert.match(articleSource, /behavior:\s+prefersReducedMotion \? 'auto' : 'smooth'/);
-  assert.match(darkModeSource, /transform:\s+scale\(1\.06\)/);
-  // Entrances animate from their keyframes only: the resting state is visible where animation does not run
-  assert.doesNotMatch(css, /\.post-row--featured\s*\{[^}]*opacity:\s*0/);
-});
-
-test('article page exposes editorial layout hooks and overflow-safe media styles', () => {
+test('closed overlays cannot be reached, and controls meet the touch target size', () => {
   const html = readDist('2026-04-25-year-end-summary', 'index.html');
   const articleSource = readSource('src', 'pages', '[slug].astro');
   const css = readSource('src', 'styles', 'global.css');
 
-  assert.match(html, /class="article-shell"/);
-  assert.match(html, /class="article-header"/);
-  assert.match(html, /class="article-title"/);
-  assert.match(html, /class="article-date"/);
+  // Lightbox: inert while closed; opened from a real button; no src until it opens
+  assert.match(html, /id="img-lightbox"[^>]+aria-hidden="true"[^>]+inert/);
+  assert.match(html, /<img class="img-lightbox__img" alt="" tabindex="0"[^>]*>/);
+  assert.match(articleSource, /lightbox\.removeAttribute\('inert'\)/);
+  assert.match(articleSource, /lightbox\.setAttribute\('inert', ''\)/);
+  assert.match(articleSource, /lbImg\.removeAttribute\('src'\)/);
+  assert.match(articleSource, /'\.media-figure:not\(\.livephoto\) \.media-zoom'/);
+
+  assert.match(cssBlock(css, '.tool'), /width:\s*2\.75rem;\s*height:\s*2\.75rem/);
+  assert.match(cssBlock(css, '.row'), /min-height:\s*2\.75rem/);
+  assert.match(cssBlock(css, '.back-to-top'), /visibility:\s*hidden/);
+  assert.match(cssBlock(css, '.back-to-top.is-visible'), /visibility:\s*visible/);
+});
+
+test('the table of contents is in the page from three headings up, before the text in reading order', () => {
+  const linksOf = (html, open) => [...html.slice(html.indexOf(open)).match(/<ul class="toc-list"[\s\S]*?<\/ul>/)[0].matchAll(/href="#([^"]+)"/g)].map(([, id]) => id);
+
+  let withToc = 0;
+  for (const [slug, html] of articlePages()) {
+    const body = html.slice(html.indexOf('itemprop="articleBody"'), html.indexOf('aria-labelledby="next-title"'));
+    const ids = [...body.matchAll(/<h[23] id="([^"]+)"/g)].map(([, id]) => id);
+    const aside = html.indexOf('class="toc-aside"');
+    assert.equal(aside !== -1, ids.length >= 3, `${slug}: ${ids.length} headings`);
+    if (aside === -1) continue;
+    withToc += 1;
+    assert.ok(aside < html.indexOf('itemprop="articleBody"'), slug);
+    assert.deepEqual(linksOf(html, 'class="toc-aside"'), ids, slug);
+    assert.deepEqual(linksOf(html, 'id="toc-popover"'), ids, slug);
+    assert.match(html, /<button type="button" class="tool tool--toc" popovertarget="toc-popover" aria-label="目录"/);
+  }
+  assert.ok(withToc > 10);
+
+  // A jump updates the hash and hands focus to the heading
+  const articleSource = readSource('src', 'pages', '[slug].astro');
+  assert.match(articleSource, /history\.replaceState\(null, '', `#\$\{heading\.id\}`\)/);
+  assert.match(articleSource, /heading\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test('motion has a still version', () => {
+  const css = readSource('src', 'styles', 'global.css');
+  const homeSource = readSource('src', 'pages', 'index.astro');
+
+  // The turning dot: stops under reduced motion and in hidden tabs, and is not read out
+  assert.match(homeSource, /if \(!dot \|\| reduced\.matches \|\| document\.hidden\) return;/);
+  assert.match(readDist('index.html'), /<span aria-hidden="true"[^>]*>Blog<span class="wordmark__dot"/);
+  // Nothing enters by animation, so nothing can stay hidden waiting for one
+  assert.doesNotMatch(readSourceTree('src', 'components') + css + homeSource, /@keyframes/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.row,[\s\S]*transition:\s*none/);
+});
+
+test('article media keep their captions, zoom buttons and responsive markup', () => {
+  const html = readDist('2026-04-25-year-end-summary', 'index.html');
+  const css = readSource('src', 'styles', 'global.css');
+
   assert.doesNotMatch(html, /__ASTRO_IMAGE_/);
-  assert.match(html, /<img[^>]+alt="澳门大三巴牌坊"/);
-  assert.match(css, /--content-width:\s+700px/);
-  assert.match(css, /--media-width:\s+980px/);
-  assert.match(css, /\.media-figure\s*\{/);
-  assert.match(css, /position:\s*absolute/);
-  assert.match(css, /overflow-wrap:\s+anywhere/);
-  assert.match(css, /overflow-x:\s+auto/);
-  assert.match(articleSource, /article-shell/);
-  // No kicker above the title; Chinese titles break between words, not inside them
-  assert.doesNotMatch(html, /article-kicker/);
-  assert.match(articleSource, /\.article-title\s*\{[^}]*font-size:\s*2\.6rem;[^}]*word-break:\s*keep-all/);
-  // One visible date format site-wide: YYYY/MM/DD, set in mono
-  assert.match(html, /<time class="article-date"[^>]*>\s*\d{4}\/\d{2}\/\d{2}\s*<\/time>/);
-  assert.match(articleSource, /\.article-date\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
   // A caption-like alt prints below the image (aria-hidden: the alt and the zoom label already say it)
   assert.match(html, /<figure class="media-figure"><button type="button" class="media-zoom" aria-label="查看大图：澳门大三巴牌坊"><picture>[\s\S]*?<\/picture><\/button><figcaption aria-hidden="true">澳门大三巴牌坊<\/figcaption><\/figure>/);
   // Live Photo: no zoom button (the LIVE badge is its control); the caption is the figure's last child
   const livePhoto = html.match(/<figure class="livephoto[^"]*"[^>]*>[\s\S]*?<\/figure>/)?.[0] ?? '';
   assert.match(livePhoto, /<\/div><figcaption aria-hidden="true">玻璃茶壶和一杯泡好的绿茶<\/figcaption><\/figure>$/);
   assert.doesNotMatch(livePhoto, /media-zoom/);
-  // Captions sit below the media in muted ink: no overlay, no blur, no ellipsis
-  const caption = cssBlock(css, '.media-figure figcaption');
-  assert.match(caption, /color:\s*var\(--fg-muted\)/);
-  assert.doesNotMatch(caption, /position:\s*absolute|backdrop-filter|text-overflow/);
+  // Layout.astro resets .livephoto to margin 0; the figure rule has to win or the caption runs into the next line
+  assert.match(cssBlock(css, '.media-figure.livephoto'), /margin:\s*2rem 0/);
+  assert.match(css, /--content-width:\s+680px/);
+  assert.doesNotMatch(cssBlock(css, '.media-figure figcaption'), /position:\s*absolute|text-overflow/);
 });
 
-test('article ends with a mark, the series link, post nav, the author line and archive/RSS links', () => {
-  const html = readDist('lets-using-https', 'index.html');
-  const seriesNav = (slug) => readDist(slug, 'index.html').match(/<nav class="series-nav"[\s\S]*?<\/nav>/)?.[0] ?? '';
-  const tail = ['class="article-end"', 'class="series-nav"', 'class="post-nav"', 'class="article-footer"', 'class="article-more"']
-    .map((hook) => html.indexOf(hook));
+test('an article ends with the next reads, series first, then the comments', () => {
+  const next = (slug) => {
+    const html = readDist(slug, 'index.html');
+    const nav = html.match(/<nav class="article-next"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    assert.ok(html.indexOf('class="article-next"') < html.indexOf('class="comments"'), slug);
+    return [...nav.matchAll(/<a href="([^"]+)"[\s\S]*?<span class="row__desc">([^<]+)<\/span>/g)].map(([, href, desc]) => `${desc} ${href}`);
+  };
 
-  assert.ok(tail.every((at, i) => at > -1 && (i === 0 || at > tail[i - 1])), `article tail out of order: ${tail}`);
-  assert.match(html, /<div class="article-end" aria-hidden="true"[^>]*>· · ·<\/div>/);
-  // Series come from titles: the next part when there is one, otherwise the previous one
-  assert.match(seriesNav('lets-using-https'), /href="\/lets-using-https-2\/"[\s\S]*同系列下一篇[\s\S]*启用 HTTPS 札记（续）/);
-  assert.match(seriesNav('lets-using-https-2'), /href="\/lets-using-https\/"[\s\S]*同系列上一篇[\s\S]*启用 HTTPS 札记</);
-  assert.match(seriesNav('using-viewpager-to-make-a-banner-1'), /href="\/using-viewpager-to-make-a-banner-2\/"[\s\S]*同系列下一篇/);
-  assert.match(seriesNav('custom-viewgroup-1-cons-and-pros'), /href="\/custom-viewgroup-2-initialization-measure-and-layout\/"[\s\S]*同系列下一篇/);
+  assert.equal(next('lets-using-https')[0], '同系列下一篇 /lets-using-https-2/');
+  assert.equal(next('lets-using-https-2')[0], '同系列上一篇 /lets-using-https/');
+  assert.equal(next('using-viewpager-to-make-a-banner-1')[0], '同系列下一篇 /using-viewpager-to-make-a-banner-2/');
+  assert.equal(next('custom-viewgroup-1-cons-and-pros')[0], '同系列下一篇 /custom-viewgroup-2-initialization-measure-and-layout/');
   // A lone （一） is not a series, and neither is an unmarked title
-  assert.equal(seriesNav('Introduction-to-optimize-hexo-blog'), '');
-  assert.equal(seriesNav('Manifesto-for-Minimalist-Software-Engineers-CN'), '');
-  // The compact bio closes the article: lazy avatar at default priority, same one-line description
-  const footer = html.match(/<footer class="article-footer"[\s\S]*?<\/footer>/)?.[0] ?? '';
-  assert.match(footer, /class="bio-avatar"[^>]*loading="lazy"/);
-  assert.doesNotMatch(footer, /fetchpriority/);
-  assert.match(footer, /<p class="bio-desc"[^>]*>写 Android、技术，也写生活。<\/p>/);
-  assert.match(html, /<nav class="article-more" aria-label="继续阅读"[^>]*>\s*<a href="\/archive\/"[^>]*>全部归档<\/a>[\s\S]*?<a href="\/rss\.xml"[^>]*>RSS 订阅<\/a>/);
-  // The site footer does not repeat those two links right below the article's own
-  const siteFooter = html.match(/<footer class="site-footer"[\s\S]*?<\/footer>/)?.[0] ?? '';
-  assert.match(siteFooter, /© 2016–\d{4}\s*·\s*使用 <a href="https:\/\/astro\.build"/);
-  assert.doesNotMatch(siteFooter, /全部归档|RSS 订阅/);
+  assert.doesNotMatch(next('Introduction-to-optimize-hexo-blog').join(), /同系列/);
+  assert.doesNotMatch(next('Manifesto-for-Minimalist-Software-Engineers-CN').join(), /同系列/);
+  // The same post is never offered twice, and every article offers something
+  for (const [slug] of articlePages()) {
+    const hrefs = next(slug).map((line) => line.split(' ')[1]);
+    assert.ok(hrefs.length > 0, slug);
+    assert.equal(new Set(hrefs).size, hrefs.length, slug);
+  }
 });
 
-test('site shell links the archive and RSS from every page', () => {
+test('RSS is discoverable from every page and reuses the site description', () => {
   const html = readDist('index.html');
-  const rss = readDist('rss.xml');
-  const redirect = readDist('blog', 'lets-using-https', 'index.html');
   const rssLink = html.indexOf('<link rel="alternate" type="application/rss+xml" title="Blog.kt" href="/rss.xml"');
 
-  // RSS autodiscovery in <head>; the feed reuses the site description
   assert.ok(rssLink > -1 && rssLink < html.indexOf('</head>'), 'RSS alternate link must sit in <head>');
-  assert.match(rss, /<channel><title>Blog\.kt<\/title><description>写 Android、技术，也写生活。<\/description>/);
-  // Footer: © 2016–YYYY · 全部归档 · RSS 订阅 · 使用 Astro 构建
-  assert.match(html, /<footer class="site-footer[^"]*"[^>]*>[\s\S]*?© 2016–\d{4}\s*·\s*<a href="\/archive\/"[^>]*>全部归档<\/a>\s*·\s*<a href="\/rss\.xml"[^>]*>RSS 订阅<\/a>\s*·\s*使用 <a href="https:\/\/astro\.build"/);
-  // Old /blog/ redirect pages paint the site paper and ink, dark mode included
-  assert.match(redirect, /<meta name="color-scheme" content="light dark"/);
-  assert.match(redirect, /prefers-color-scheme:\s*dark/);
+  assert.match(readDist('rss.xml'), /<channel><title>Blog\.kt<\/title><description>写 Android、技术，也写生活。<\/description>/);
 });
 
 test('code blocks use theme-aware token colours, scroll instead of wrapping, and keep the copy button reachable', () => {
@@ -675,10 +392,8 @@ test('code blocks use theme-aware token colours, scroll instead of wrapping, and
   assert.match(html, /<pre class="astro-code css-variables"/);
   assert.match(html, /style="color:var\(--astro-code-token-keyword\)/);
   assert.doesNotMatch(html, /<pre class="astro-code[^>]*white-space: pre-wrap/);
-  assert.match(css, /--astro-code-foreground:\s+var\(--fg\)/);
+  assert.match(css, /--astro-code-foreground:\s+var\(--ink\)/);
   assert.match(css, /--astro-code-background:\s+var\(--code-bg\)/);
-  assert.match(css, /--astro-code-token-comment:\s+oklch\(47% 0\.02 250\)/);
-  assert.match(css, /html\.dark\s*\{[^}]*--astro-code-token-comment:\s+oklch\(71% 0\.015 250\)/);
   // Long lines scroll horizontally, -> stays two glyphs, wide formulas get a visible surface
   assert.match(pre, /white-space:\s*pre;/);
   assert.match(pre, /overflow-wrap:\s*normal/);
@@ -686,28 +401,12 @@ test('code blocks use theme-aware token colours, scroll instead of wrapping, and
   assert.match(css, /\.katex-display\s*\{[^}]*background:\s*var\(--code-bg\)/);
   // Inline-only $…$ math still ships the KaTeX stylesheet (without it every formula prints twice)
   assert.match(html, /katex\.min\.css/);
-  // Copy button: visible on hover, keyboard focus and touch; a failed copy says 复制失败 in muted ink
+  // Copy button: visible on hover, keyboard focus and touch, where the code starts below it
   assert.match(css, /\.code-wrapper:hover \.copy-btn,\s*\.code-wrapper:focus-within \.copy-btn,\s*\.copy-btn:focus-visible\s*\{\s*opacity:\s*1/);
-  assert.match(css, /@media \(hover: none\)\s*\{\s*\.copy-btn\s*\{\s*opacity:\s*1/);
-  // ...and on touch the code starts below the resting button instead of under it
-  assert.match(css, /@media \(hover: none\)\s*\{[^@]*\.code-wrapper > pre\s*\{\s*padding-top:\s*3\.5rem/);
-  assert.match(css, /\.copy-btn\.is-error\s*\{[^}]*color:\s*var\(--fg-muted\)/);
+  assert.match(css, /@media \(hover: none\)\s*\{\s*\.copy-btn\s*\{\s*opacity:\s*1[^@]*\.code-wrapper > pre\s*\{\s*padding-top:\s*3\.75rem/);
+  assert.match(css, /\.copy-btn\.is-error\s*\{[^}]*color:\s*var\(--muted\)/);
+  assert.match(articleSource, /已复制/);
   assert.match(articleSource, /复制失败/);
-});
-
-test('type system loads only the six used webfont weights and keeps a strict prose heading ladder', () => {
-  const config = readSource('astro.config.mjs');
-  const css = readSource('src', 'styles', 'global.css');
-
-  // Outfit 400/600, IBM Plex Serif 400/600/700, JetBrains Mono 400; CSS never asks for an unloaded weight
-  assert.match(config, /name: 'Outfit',[^}]*weights: \[400, 600\],/);
-  assert.match(config, /name: 'IBM Plex Serif',[^}]*weights: \[400, 600, 700\],/);
-  assert.match(config, /name: 'JetBrains Mono',[^}]*weights: \[400\],/);
-  assert.doesNotMatch(readSourceTree('src'), /font-weight:\s*(?:500|550)\b/);
-  // Prose is start-aligned and 17px on desktop; phones keep h2 > h3 > h4 (h4 used to outrank h3)
-  assert.doesNotMatch(css, /text-align:\s*justify/);
-  assert.match(css, /@media \(min-width: 768px\)\s*\{\s*\.prose\s*\{\s*font-size:\s*1\.0625rem/);
-  assert.match(css, /\.prose h2 \{ font-size: 1\.25rem; \}\s*\.prose h3 \{ font-size: 1\.125rem; \}\s*\.prose h4 \{ font-size: 1rem; \}/);
 });
 
 before(() => {

@@ -30,7 +30,8 @@ const enabled = GISCUS.categoryId !== '';
 ---
 
 {enabled && (
-  <section class="comments" aria-label="评论">
+  <section class="comments" aria-labelledby="comments-title">
+    <h2 class="label" id="comments-title">评论</h2>
     <div
       class="giscus"
       data-giscus-repo={GISCUS.repo}
@@ -115,15 +116,14 @@ const enabled = GISCUS.categoryId !== '';
 
 <style>
   .comments {
-    max-width: var(--content-width);
-    margin: 3rem auto 0;
-    padding-top: 2rem;
-    border-top: 1px solid var(--border);
+    padding-top: 3.5rem;
   }
 
   /* giscus iframe 首次渲染前给一点高度，避免页脚在加载完成时被猛地推下去 */
   .giscus {
     min-height: 12rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
   }
 
   /* giscus 给 iframe 设了 color-scheme: light dark，于是 iframe 跟随系统，而页面跟随站点开关。
