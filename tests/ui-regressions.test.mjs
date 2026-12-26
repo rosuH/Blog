@@ -208,9 +208,6 @@ test('the sea is at the head and the foot of every page, and nothing is painted 
     assert.ok(existsSync(join(distDir, mask)), mask);
   }
 
-  // Paper is one flat colour: no texture, shadow or gradient outside the veil over the painting
-  assert.doesNotMatch(css, /box-shadow|text-shadow|background-image|blur\(/);
-  assert.equal(countMatches(css, /linear-gradient/g), countMatches(css, /--veil: linear-gradient/g));
   assert.match(css, /html\.dark \.sea-img\s*\{\s*filter:\s*brightness\(0\.56\) saturate\(0\.76\)/);
 });
 
@@ -259,21 +256,15 @@ test('one Latin typeface in two weights; Chinese keeps its own punctuation', () 
   const config = readSource('astro.config.mjs');
   const css = readSource('src', 'styles', 'global.css');
   const html = readDist('index.html');
-  const tree = readSourceTree('src', 'components') + readSourceTree('src', 'layouts') + css
-    + readSource('src', 'pages', 'index.astro') + readSource('src', 'pages', '[slug].astro') + readSource('src', 'pages', 'archive.astro');
 
   assert.equal(countMatches(config, /provider: fontProviders/g), 1);
   assert.match(config, /name: 'IBM Plex Mono',[^}]*weights: \[400, 500\],/);
   assert.equal(countMatches(html, /<link rel="preload"[^>]*as="font"/g), 1);
-  // 600 is only for Chinese bold in prose; the Latin beside it must not be a synthesised bold
-  assert.deepEqual([...new Set(tree.match(/font-weight:\s*\d+/g))].sort(), ['font-weight: 400', 'font-weight: 500', 'font-weight: 600']);
-  assert.equal(countMatches(tree, /font-weight:\s*600/g), 1);
-  assert.match(css, /\.prose strong\s*\{\s*font-weight:\s*600/);
+  // Which weights the CSS may use is in design-lint; Latin beside Chinese bold must not be synthesised
   assert.match(css, /font-synthesis-weight:\s*none/);
   assert.match(css, /font-family:\s*'CJK Punctuation';[^}]*unicode-range:\s*U\+B7, U\+2014, U\+2018-2019, U\+201C-201D, U\+2026/);
   assert.match(css, /--font-text:\s*'CJK Punctuation', var\(--font-mono\)/);
-  // Prose is start-aligned and keeps h2 > h3 > h4 on phones too
-  assert.doesNotMatch(css, /text-align:\s*justify/);
+  // Prose keeps h2 > h3 > h4 on phones too
   assert.match(css, /\.prose h2 \{ font-size: 1\.375rem; \}\s*\.prose h3 \{ font-size: 1\.1875rem; \}\s*\.prose :is\(h4, h5, h6\) \{ font-size: 1\.03125rem; \}/);
 });
 

@@ -874,14 +874,17 @@ html.dark .sea-img {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html.theme-animating body,
   .links a,
   .row,
   .row::after,
   .row__arrow,
   .tool,
+  .back-to-top,
   .toc-link,
   .prose a,
   .media-zoom::after,
+  .copy-btn,
   .copy-btn::after {
     transition: none;
   }

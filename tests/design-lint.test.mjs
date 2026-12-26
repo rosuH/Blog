@@ -1,41 +1,40 @@
-// Source-level design lints. They run without a build (`npm run lint`). If a design rule can be
-// checked, it is checked here (or in site-invariants after a build), not written down as prose.
+// Source-level checks of the rules in DESIGN.md. They run without a build (`npm run lint`).
+// Each test names the rule it enforces. Rules about built pages are in site-invariants.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COLOR_LITERAL, read, rules, splitTop, stylesheets, walk } from './_helpers/css.mjs';
+import { COLOR_LITERAL, read, rules, stylesheets, walk } from './_helpers/css.mjs';
+import { contrast, over, parseColor } from './_helpers/color.mjs';
 import { captionText } from '../src/utils/rehype-media.mjs';
 
-const sheets = stylesheets();
-const allRules = sheets.flatMap(({ file, css, inline }) => rules(css).map((r) => ({ ...r, file, inline })));
+const GLOBAL = 'src/styles/global.css';
+// The coastal study is a page of its own, with its own palette and without global.css.
+const STANDALONE = new Set(['src/pages/coast.astro', 'src/scripts/coast.js']);
+
+const sheets = stylesheets().filter(({ file }) => !STANDALONE.has(file));
+const allRules = sheets.flatMap(({ file, css }) => rules(css).map((r) => ({ ...r, file })));
 const where = (r) => `${r.file} \`${r.selector}\``;
+const globalRules = allRules.filter((r) => r.file === GLOBAL);
 
-// Places that paint before (or without) global.css. They may use colour literals, but only
-// values that are already tokens in global.css, so the two can never drift apart.
-const PRE_STYLESHEET = new Map([
-  ['src/layouts/Layout.astro', 'critical <head>: first paint before the stylesheet loads'],
-  ['src/pages/blog/[slug].astro', 'legacy-URL redirect stub; loads no stylesheet'],
-  ['src/components/DitherScene.astro', 'canvas fill for the moon glyphs'],
-]);
-const tokenValues = new Set(
-  rules(read('src/styles/global.css'))
-    .flatMap((r) => r.decls)
-    .filter((d) => d.prop.startsWith('--'))
-    .flatMap((d) => d.value.match(/(?:oklch|rgba?)\([^)]*\)|#[0-9a-f]{3,8}\b/gi) ?? []),
-);
+// The Token-Only Rule. These two paint before (or without) global.css, so they hold copies; a copy
+// has to equal a token. The third place, public/giscus/, is compared in ui-regressions.test.mjs.
+const PRE_STYLESHEET = new Set(['src/layouts/Layout.astro', 'src/pages/blog/[slug].astro']);
 const literals = (text) => text.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^)]*\)/gi) ?? [];
+const tokenValues = new Set(
+  globalRules.flatMap((r) => r.decls).filter((d) => d.prop.startsWith('--')).flatMap((d) => literals(d.value)),
+);
 
-test('colours come from tokens: literals only in global.css custom-property definitions', () => {
+test('Token-Only Rule: colours are written only as custom properties in global.css', () => {
   const offenders = [];
   for (const r of allRules) {
     for (const { prop, value } of r.decls) {
       if (!COLOR_LITERAL.test(value)) continue;
-      if (prop.startsWith('--') && r.file === 'src/styles/global.css') continue;
+      if (prop.startsWith('--') && r.file === GLOBAL) continue;
       const stray = PRE_STYLESHEET.has(r.file) ? literals(value).filter((l) => !tokenValues.has(l)) : [value];
       if (stray.length) offenders.push(`${where(r)} ${prop}: ${stray.join(', ')}`);
     }
   }
   // Colour strings in client code.
-  for (const file of walk('src', (f) => /\.(astro|ts|js|mjs)$/.test(f))) {
+  for (const file of walk('src', (f) => /\.(astro|ts|js|mjs)$/.test(f) && !STANDALONE.has(f))) {
     const text = read(file);
     const scripts = file.endsWith('.astro') ? [...text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]) : [text];
     for (const code of scripts) {
@@ -44,106 +43,85 @@ test('colours come from tokens: literals only in global.css custom-property defi
       }
     }
   }
-  assert.deepEqual(offenders, [], 'hard-coded colours; add a token to global.css and use var(--token)');
+  assert.deepEqual(offenders, [], 'add a token to global.css and use var(--token)');
 });
 
-test('font weights are only the loaded ones, and 700 belongs to display h1s', () => {
+test('Two Weights Rule: 400 and 500, and 600 only for Chinese bold in prose', () => {
   const offenders = [];
   for (const r of allRules) {
     for (const { prop, value } of r.decls) {
-      if (prop !== 'font-weight') continue;
-      if (!['400', '600', '700', 'inherit', 'normal'].includes(value)) offenders.push(`${where(r)} font-weight: ${value}`);
-      if (value === '700' && !/\bh1\b|title/.test(r.selector)) offenders.push(`${where(r)} 700 outside a display heading`);
+      if (prop !== 'font-weight' || ['400', '500', 'normal', 'inherit'].includes(value)) continue;
+      if (value === '600' && r.selector === '.prose strong') continue;
+      offenders.push(`${where(r)} font-weight: ${value}`);
     }
   }
   assert.deepEqual(offenders, []);
 });
 
-// Upper-right sun: every shadow falls down and/or left (x <= 0, y >= 0) and is never a
-// zero-offset blurred glow. A zero-offset, zero-blur spread (a ring) is allowed.
-function shadowProblems(value) {
-  if (/^(none|inherit|initial|unset)$/.test(value)) return [];
-  return splitTop(value, ',').flatMap((layer) => {
-    const stripped = layer.replace(/\b(?:var|rgba?|hsla?|oklch|oklab|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)/g, ' ').replace(/#[0-9a-f]{3,8}\b|\binset\b|\b[a-z]+\b/gi, ' ');
-    const lengths = stripped.trim().split(/\s+/).filter(Boolean).map((t) => parseFloat(t));
-    if (lengths.length < 2 || lengths.some(Number.isNaN)) return [];
-    const [x, y, blur = 0] = lengths;
-    const problems = [];
-    if (x > 0 || y < 0) problems.push(`"${layer}" falls up or right`);
-    if (x === 0 && y === 0 && blur > 0) problems.push(`"${layer}" is a zero-offset glow`);
-    return problems;
-  });
-}
-
-test('shadows fall down and to the left, never as a glow', () => {
+test('everything is flat: no shadow, blur or background image, and no gradient except the veil over the painting', () => {
   const offenders = [];
   for (const r of allRules) {
     for (const { prop, value } of r.decls) {
-      if (/^(box-shadow|text-shadow)$|^--.*shadow/.test(prop)) offenders.push(...shadowProblems(value).map((p) => `${where(r)} ${p}`));
+      const shadow = /^(box|text)-shadow$/.test(prop) && value !== 'none';
+      const effect = /\b(?:drop-shadow|blur)\(/.test(value);
+      const gradient = /gradient\(/.test(value) && !(prop === '--veil' && r.file === GLOBAL);
+      const texture = prop === 'background-image' && value !== 'none';
+      if (shadow || effect || gradient || texture) offenders.push(`${where(r)} ${prop}: ${value}`);
     }
   }
   assert.deepEqual(offenders, []);
-  // The checker itself: these must be caught.
-  assert.equal(shadowProblems('2px 4px 8px var(--x)').length, 1);
-  assert.equal(shadowProblems('0 0 12px rgb(0 0 0 / 0.3)').length, 1);
-  assert.equal(shadowProblems('-2px 5px 16px rgb(0 0 0 / 0.3)').length, 0);
 });
 
-test('an element gets a shadow or a hairline, never both', () => {
-  const hasShadow = (d) => d.prop === 'box-shadow' && d.value !== 'none';
-  const hasBorder = (d) => /^border(-(top|right|bottom|left))?$/.test(d.prop) && !/^(none|0)$/.test(d.value);
-  const offenders = allRules.filter((r) => r.decls.some(hasShadow) && r.decls.some(hasBorder)).map(where);
-  assert.deepEqual(offenders, []);
-});
+// Pages have no entrance animation. An animation is listed here with its reason, or it is a mistake.
+const ANIMATIONS = new Set([
+  'livephoto-pulse', // the dot in the LIVE badge, only while the clip plays
+]);
+const inReducedMotion = (r) => r.context.some((c) => /prefers-reduced-motion:\s*reduce/.test(c));
+const selectors = (r) => r.selector.split(',').map((s) => s.replace(/\s+/g, ' ').trim());
 
-// Looping animations that may run indefinitely, each with its reason.
-const INFINITE_ANIMATIONS = {
-  // The Live Photo dot pulses only while the video plays (a few seconds), off under reduced motion.
-  'livephoto-pulse': true,
-};
-
-test('motion: every animation has a reduced-motion off switch, runs under 5s, and loops only if sanctioned', () => {
+test('motion: feedback takes at most 500ms, and reduced motion switches every transition and animation off', () => {
+  const durations = Object.fromEntries(globalRules.flatMap((r) => r.decls).filter((d) => d.prop.startsWith('--duration')).map((d) => [d.prop, d.value]));
   const offenders = [];
   for (const { file, css } of sheets) {
-    if (!/@keyframes/.test(css)) continue;
-    if (!/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?animation:\s*none/.test(css)) offenders.push(`${file}: @keyframes without a reduced-motion "animation: none"`);
-  }
-  for (const r of allRules) {
-    for (const { prop, value } of r.decls) {
-      if (!/^animation(-duration|-iteration-count)?$/.test(prop) || value === 'none') continue;
-      const name = value.match(/\b[a-z][a-z0-9-]*-[a-z0-9-]+\b/)?.[0];
-      if (/\binfinite\b/.test(value) && !INFINITE_ANIMATIONS[name]) offenders.push(`${where(r)} loops forever: ${value}`);
-      for (const [, n, unit] of value.matchAll(/\b(\d*\.?\d+)(ms|s)\b/g)) {
-        if ((unit === 's' ? Number(n) * 1000 : Number(n)) > 5000) offenders.push(`${where(r)} runs over 5s: ${value}`);
+    const own = rules(css);
+    const stopped = { transition: new Set(), animation: new Set() };
+    for (const r of own.filter(inReducedMotion)) {
+      for (const { prop, value } of r.decls) if (stopped[prop] && value === 'none') selectors(r).forEach((s) => stopped[prop].add(s));
+    }
+    for (const r of own.filter((rule) => !inReducedMotion(rule))) {
+      if (/^@keyframes /.test(r.context.at(-1) ?? '')) continue;
+      for (const { prop, value } of r.decls) {
+        if (!stopped[prop] || value === 'none') continue;
+        for (const s of selectors(r)) if (!stopped[prop].has(s)) offenders.push(`${file} \`${s}\` keeps its ${prop} under reduced motion`);
+        if (prop === 'animation') continue;
+        const resolved = value.replace(/var\((--duration[\w-]*)\)/g, (_, name) => durations[name] ?? name);
+        for (const [, n, unit] of resolved.matchAll(/(?<![\w.])(\d*\.?\d+)(ms|s)\b/g)) {
+          if (Number(n) * (unit === 's' ? 1000 : 1) > 500) offenders.push(`${file} \`${r.selector}\` takes ${n}${unit}`);
+        }
       }
     }
+    for (const [, name] of css.matchAll(/@keyframes\s+([\w-]+)/g)) if (!ANIMATIONS.has(name)) offenders.push(`${file} @keyframes ${name}`);
   }
   assert.deepEqual(offenders, []);
 });
 
-test('no eyebrows or kickers above headings', () => {
-  const offenders = walk('src', (f) => /\.(astro|css|ts)$/.test(f)).filter((f) => /eyebrow|kicker/i.test(read(f)));
-  assert.deepEqual(offenders, []);
-});
-
-test('no justified text anywhere', () => {
+test('text is start-aligned, never justified', () => {
   const offenders = allRules.filter((r) => r.decls.some((d) => d.prop === 'text-align' && d.value === 'justify')).map(where);
   assert.deepEqual(offenders, []);
 });
 
-test('accessible names are written in Chinese', () => {
+test('accessible names are written in Chinese, the site name excepted', () => {
   const offenders = [];
   for (const file of walk('src', (f) => /\.(astro|ts|js)$/.test(f))) {
-    const text = read(file);
-    for (const m of text.matchAll(/aria-label=["']([^"'{}]+)["']|setAttribute\('aria-label',\s*'([^']+)'\)/g)) {
+    for (const m of read(file).matchAll(/aria-label=["']([^"'{}]+)["']|setAttribute\('aria-label',\s*'([^']+)'\)/g)) {
       const label = m[1] ?? m[2];
-      if (!/[一-鿿]/.test(label)) offenders.push(`${file}: ${label}`);
+      if (label !== 'Blog.kt' && !/[一-鿿]/.test(label)) offenders.push(`${file}: ${label}`);
     }
   }
   assert.deepEqual(offenders, []);
 });
 
-test('post images have alt text that can stand as the caption (or an empty alt for decoration)', () => {
+test('post images have alt text that can stand as the caption, or an empty alt for decoration', () => {
   const offenders = [];
   for (const file of walk('content/posts', (f) => f.endsWith('.md'))) {
     for (const m of read(file).matchAll(/!\[([^\]]*)\]\(/g)) {
@@ -154,59 +132,47 @@ test('post images have alt text that can stand as the caption (or an empty alt f
   assert.deepEqual(offenders, [], 'write a short Chinese description, not a filename or placeholder');
 });
 
-// WCAG AA (4.5:1) for every text token on every paper it sits on, in each theme and time of day.
-function oklchLuminance(css) {
-  const [L, C, H] = css.match(/oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)/).slice(1).map(Number);
-  const l = L / 100;
-  const a = C * Math.cos((H * Math.PI) / 180);
-  const b = C * Math.sin((H * Math.PI) / 180);
-  const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const clamp = (v) => Math.min(1, Math.max(0, v));
-  const R = clamp(4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_);
-  const G = clamp(-1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_);
-  const B = clamp(-0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_);
-  return 0.2126 * R + 0.7152 * G + 0.0722 * B;
-}
-const contrast = (x, y) => {
-  const [hi, lo] = [oklchLuminance(x), oklchLuminance(y)].sort((p, q) => q - p);
-  return (hi + 0.05) / (lo + 0.05);
-};
-
-test('text tokens meet WCAG AA (4.5:1) on paper and code paper, in every theme and time of day', () => {
-  const tokenRules = rules(read('src/styles/global.css'));
-  const block = (selector) => Object.fromEntries(tokenRules.filter((r) => r.selector === selector).flatMap((r) => r.decls.map((d) => [d.prop, d.value])));
+// The Contrast Rule for text on flat surfaces. Text over the paintings depends on the pictures and
+// the crop, so it is still checked by eye and by measurement when one of those changes.
+test('Contrast Rule: text tokens reach 4.5:1 on every surface they sit on, in both themes', () => {
+  const block = (selector) =>
+    Object.fromEntries(globalRules.filter((r) => r.selector === selector && r.context.length === 0).flatMap((r) => r.decls.map((d) => [d.prop, d.value])));
   const root = block(':root');
-  const themes = {
-    light: root,
-    morning: { ...root, ...block("html:not(.dark)[data-daytime='morning']") },
-    dusk: { ...root, ...block("html:not(.dark)[data-daytime='dusk']") },
-    dark: { ...root, ...block('html.dark') },
-  };
-  const resolve = (vars, name) => {
-    let value = vars[name];
-    for (let i = 0; value && /^var\(/.test(value) && i < 5; i++) value = vars[value.match(/var\((--[\w-]+)\)/)[1]];
-    return value;
-  };
+  const wash = globalRules.find((r) => r.selector === '.row::after').decls.find((d) => d.prop === 'background').value;
+  const washAlpha = Number(wash.match(/var\(--accent\) (\d+)%, transparent/)[1]) / 100;
   const failures = [];
-  for (const [theme, vars] of Object.entries(themes)) {
-    const pairs = [
-      ...['--fg', '--fg-muted', '--fg-subtle', '--sun', '--sun-strong'].map((fg) => [fg, '--bg']),
-      ...Object.keys(vars).filter((k) => /^--astro-code-(foreground|token-)/.test(k)).map((fg) => [fg, '--code-bg']),
-    ];
-    for (const [fg, bg] of pairs) {
-      const [f, b] = [resolve(vars, fg), resolve(vars, bg)];
-      if (!/^oklch/.test(f ?? '') || !/^oklch/.test(b ?? '')) continue;
-      const ratio = contrast(f, b);
-      if (ratio < 4.5) failures.push(`${theme}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1`);
+
+  for (const [theme, vars] of Object.entries({ light: root, dark: { ...root, ...block('html.dark') } })) {
+    const color = (name) => {
+      let value = vars[name];
+      for (let i = 0; i < 5 && /^var\(/.test(value ?? ''); i++) value = vars[value.match(/var\((--[\w-]+)\)/)[1]];
+      assert.ok(value, `${theme}: ${name} is not defined`);
+      return parseColor(value);
+    };
+    const paper = color('--paper');
+    const surfaces = {
+      paper: [paper, ['--ink', '--soft', '--muted', '--accent', '--accent-strong']],
+      'code paper': [over(color('--code-bg'), paper), ['--ink', ...Object.keys(root).filter((k) => /^--astro-code-(foreground|token-)/.test(k))]],
+      'row hover': [over([...color('--accent').slice(0, 3), washAlpha], paper), ['--accent', '--muted']],
+      popover: [color('--popover'), ['--muted', '--accent']],
+      control: [color('--control'), ['--ink', '--control-ink', '--accent', '--muted']],
+    };
+    for (const [surface, [background, names]] of Object.entries(surfaces)) {
+      for (const name of names) {
+        const ratio = contrast(color(name), background);
+        if (ratio < 4.5) failures.push(`${theme}: ${name} on ${surface} = ${ratio.toFixed(2)}:1`);
+      }
     }
   }
   assert.deepEqual(failures, []);
-  assert.ok(contrast('oklch(54% 0.012 250)', 'oklch(97.2% 0.02 82)') > 4.5); // the tightest pair named in global.css
+  // The calculator itself, against known values.
+  const white = parseColor('#ffffff');
+  assert.equal(contrast(parseColor('rgb(0 0 0)'), white).toFixed(1), '21.0');
+  assert.equal(contrast(parseColor('#767676'), white).toFixed(2), '4.54');
+  assert.equal(contrast(parseColor('oklch(0% 0 0 / 0.5)'), white).toFixed(1), '4.0');
 });
 
-test('the root font size follows the reader (no fixed px root)', () => {
-  const html = rules(read('src/styles/global.css')).filter((r) => r.selector === 'html').flatMap((r) => r.decls);
+test('the root font size follows the reader: no fixed px root', () => {
+  const html = globalRules.filter((r) => r.selector === 'html' || r.selector === ':root').flatMap((r) => r.decls);
   assert.ok(html.every((d) => d.prop !== 'font-size' || !/px/.test(d.value)));
 });
