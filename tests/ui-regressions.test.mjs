@@ -412,3 +412,12 @@ test('code blocks use theme-aware token colours, scroll instead of wrapping, and
 before(() => {
   buildSite();
 });
+
+test('the coastal study ships its camera scene and every local texture', () => {
+  const html = readDist('coast', 'index.html');
+  assert.match(html, /<canvas\b/);
+  assert.match(html, /type="range"[^>]*max="9\.05"/);
+  for (const name of ['bank', 'east-palm', 'west-palm', 'horizon', 'mangrove', 'sky', 'water', 'poster']) {
+    assert.equal(readFileSync(join(distDir, 'coast', name + '.webp')).toString('ascii', 8, 12), 'WEBP');
+  }
+});

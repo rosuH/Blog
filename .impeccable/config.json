@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "src/pages/[slug].astro"
+        ],
+        "createdAt": "2026-11-29T02:16:01.658Z",
+        "reason": "Codex review: the inert article lightbox assigns the selected image src before opening and removes it during close cleanup."
+      }
+    ]
+  }
+}
