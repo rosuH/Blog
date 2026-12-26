@@ -1,18 +1,18 @@
 ---
 // src/components/DarkMode.astro
-// Tri-state theme control: 浅色 → 深色 → 跟随系统. Flat control + Bayer-dither pixel
-// icons (matches cloud/tree scene language); the glyph shows the current mode.
+// Tri-state theme control: 浅色 → 深色 → 跟随系统. One of the round tool buttons (.tool);
+// the pixel glyph shows the current mode (sun and moon are the ones on rosuh.me).
 ---
 
 <button
   id="theme-toggle"
-  class="theme-toggle"
+  class="tool theme-toggle"
   type="button"
   data-theme-mode="system"
   aria-label="主题：跟随系统，点按切换到浅色"
   title="主题：跟随系统，点按切换到浅色"
 >
-  <!-- Sun: 浅色. 16×16 pixel dither disc + rays. -->
+  <!-- Sun: 浅色. 16×16 pixel disc + rays. -->
   <svg
     class="sun-icon"
     width="16"
@@ -50,7 +50,7 @@
     <rect x="5" y="10" width="2" height="2" />
     <rect x="9" y="10" width="2" height="2" />
   </svg>
-  <!-- Moon: 深色. Crescent via dither pixels. -->
+  <!-- Moon: 深色. Crescent in pixels. -->
   <svg
     class="moon-icon"
     width="16"
@@ -83,7 +83,7 @@
     <rect x="11" y="11" width="2" height="2" />
     <rect x="8" y="12" width="2" height="2" />
     <rect x="10" y="12" width="2" height="2" />
-    <!-- dither “fill” on the lit rim -->
+    <!-- fill on the lit rim -->
     <rect x="9" y="4" width="2" height="2" />
     <rect x="10" y="6" width="2" height="2" />
     <rect x="10" y="8" width="2" height="2" />
@@ -124,91 +124,25 @@
 
 <style>
   .theme-toggle {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    cursor: pointer;
-    padding: 0;
-    width: 2.75rem;
-    height: 2.75rem;
-    color: var(--fg-muted);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition:
-      color var(--duration-fast) ease,
-      transform var(--duration-fast) var(--ease-quiet);
-    border-radius: 999px;
-    overflow: hidden;
     position: relative;
   }
 
-  .theme-toggle:hover {
-    color: var(--sun);
-    transform: translateY(-1px);
-  }
-
-  .theme-toggle:active {
-    transform: translateY(0);
-  }
-
-  .theme-toggle:focus-visible {
-    outline-offset: 3px;
-  }
-
-  .theme-toggle::after {
-    content: '';
+  .theme-toggle svg {
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: color-mix(in srgb, var(--sun) 16%, transparent);
     opacity: 0;
-    transform: scale(0.9);
-    transition:
-      opacity var(--duration-fast) ease,
-      transform var(--duration-quiet) var(--ease-quiet);
-  }
-
-  .theme-toggle.is-toggling::after {
-    opacity: 0.72;
-    transform: scale(1.06);
-  }
-
-  .sun-icon,
-  .moon-icon,
-  .system-icon {
-    position: absolute;
-    z-index: 1;
-    width: 1rem;
-    height: 1rem;
-    image-rendering: pixelated;
-    opacity: 0;
-    transform: rotate(-8deg) scale(0.9);
-    transition:
-      opacity var(--duration-fast) ease,
-      transform var(--duration-quiet) var(--ease-quiet);
+    transition: opacity var(--duration-fast) ease;
   }
 
   /* One glyph: the current mode. Layout's init script sets <html data-theme-mode> for a
      stored choice before first paint, so nothing swaps on load; no mode = 跟随系统. */
-  .system-icon,
-  :global(html[data-theme-mode='light']) .sun-icon,
-  :global(html[data-theme-mode='dark']) .moon-icon {
+  :global(html:not([data-theme-mode='light'], [data-theme-mode='dark'])) .theme-toggle .system-icon,
+  :global(html[data-theme-mode='light']) .theme-toggle .sun-icon,
+  :global(html[data-theme-mode='dark']) .theme-toggle .moon-icon {
     opacity: 1;
-    transform: none;
-  }
-
-  :global(html[data-theme-mode='light']) .system-icon,
-  :global(html[data-theme-mode='dark']) .system-icon {
-    opacity: 0;
-    transform: rotate(8deg) scale(0.9);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .theme-toggle::after,
-    .sun-icon,
-    .moon-icon,
-    .system-icon {
+    .theme-toggle svg {
       transition: none;
     }
   }
@@ -244,7 +178,7 @@
     toggle.setAttribute('title', label);
   };
 
-  // CSS owns the page background (incl. morning/dusk paper): clear the init script's
+  // CSS owns the page background: clear the init script's
   // inline bridge value, never write a color literal here.
   const applyTheme = () => {
     const isDark = mode === 'system' ? systemDark.matches : mode === 'dark';
@@ -273,12 +207,6 @@
     applyTheme();
     showMode();
 
-    toggle.classList.remove('is-toggling');
-    void toggle.offsetWidth;
-    toggle.classList.add('is-toggling');
-    setTimeout(() => {
-      toggle.classList.remove('is-toggling');
-      root.classList.remove('theme-animating');
-    }, 320);
+    setTimeout(() => root.classList.remove('theme-animating'), 320);
   });
 </script>

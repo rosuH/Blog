@@ -1,0 +1,168 @@
+---
+// 右上角的圆按钮：目录（文章，窄屏）、只看海、深浅色。
+// 「只看海」把整页文字收起来（inert），只留全屏的画；Esc 或再点一次回来。
+// 那张画是 display:none 里的懒加载图，第一次点开才会下载。
+import { Image } from 'astro:assets';
+import DarkMode from './DarkMode.astro';
+import Toc from './Toc.astro';
+import { pixelIcon } from '../utils/pixel-icons';
+import home from '../images/sea/home.webp';
+import read from '../images/sea/full-read.webp';
+import archive from '../images/sea/full-archive.webp';
+
+interface Props {
+  kind: 'home' | 'read' | 'archive';
+  toc: { depth: number; slug: string; text: string }[];
+}
+
+const { kind, toc } = Astro.props;
+const painting = { home, read, archive }[kind];
+---
+
+<div class="tools" id="tools">
+  {toc.length > 0 && (
+    <button type="button" class="tool tool--toc" popovertarget="toc-popover" aria-label="目录" title="目录">
+      <Fragment set:html={pixelIcon('list')} />
+    </button>
+  )}
+  <button type="button" class="tool tool--sea" id="sea-toggle" aria-label="只看海" title="只看海">
+    <Fragment set:html={pixelIcon('eyeOpen', 'eye-open')} />
+    <Fragment set:html={pixelIcon('eyeClosed', 'eye-closed')} />
+  </button>
+  <DarkMode />
+</div>
+
+{toc.length > 0 && (
+  <nav class="toc-popover" id="toc-popover" popover aria-label="目录">
+    <Toc items={toc} />
+  </nav>
+)}
+
+<div class="sea-full" aria-hidden="true">
+  <Image
+    class="sea-img"
+    src={painting}
+    alt=""
+    widths={[1440, 2160]}
+    sizes="max(100vw, 160vh)"
+    quality={82}
+    loading="lazy"
+    decoding="async"
+  />
+</div>
+
+<noscript><style>.tool--sea, .theme-toggle { display: none; }</style></noscript>
+
+<script>
+  const root = document.documentElement;
+  const page = document.getElementById('page');
+  const tools = document.getElementById('tools');
+  const sea = document.getElementById('sea-toggle');
+
+  function showSea(on: boolean) {
+    root.toggleAttribute('data-sea', on);
+    page?.toggleAttribute('inert', on);
+    const label = on ? '回到文字' : '只看海';
+    sea?.setAttribute('aria-label', label);
+    sea?.setAttribute('title', label);
+  }
+
+  sea?.addEventListener('click', () => showSea(!root.hasAttribute('data-sea')));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && root.hasAttribute('data-sea')) showSea(false);
+  });
+
+  // 按钮会压到正文的宽度上（样式里按宽度启用）：往下读时收起，往回滚就出来
+  let last = window.scrollY;
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY;
+    if (Math.abs(y - last) < 8) return;
+    tools?.toggleAttribute('data-away', y > last && y > 120);
+    last = y;
+  }, { passive: true });
+</script>
+
+<style>
+  .tools {
+    position: fixed;
+    top: max(0.75rem, env(safe-area-inset-top));
+    right: max(0.75rem, env(safe-area-inset-right));
+    z-index: 30;
+    display: flex;
+    gap: 6px;
+    transition:
+      transform var(--duration-quiet) var(--ease-quiet),
+      visibility 0s;
+  }
+
+  @media (max-width: 1180px) {
+    .tools[data-away]:not(:has(:focus-visible)) {
+      visibility: hidden;
+      transform: translateY(-4.5rem);
+      transition-delay: 0s, var(--duration-quiet);
+    }
+  }
+
+  .tools :global(.eye-closed),
+  :global(html[data-sea]) .tools :global(.eye-open),
+  :global(html[data-sea]) .tool--toc {
+    display: none;
+  }
+
+  :global(html[data-sea]) .tools :global(.eye-closed) {
+    display: block;
+  }
+
+  .sea-full {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+  }
+
+  :global(html[data-sea]) .sea-full {
+    display: block;
+  }
+
+  .sea-full .sea-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 70% 50%;
+  }
+
+  .toc-popover {
+    position: fixed;
+    inset: 4rem 0.75rem auto auto;
+    width: min(20rem, calc(100% - 1.5rem));
+    max-height: calc(100dvh - 5rem);
+    margin: 0;
+    padding: 0.5rem 0;
+    overflow-y: auto;
+    border: 1px solid var(--rule);
+    background: var(--popover);
+    color: var(--muted);
+  }
+
+  /* 目录在正文旁边时，按钮和弹层都不需要；不认识 popover 的旧浏览器也收起它们 */
+  @media (min-width: 1020px) {
+    .tool--toc,
+    .toc-popover {
+      display: none;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .tool--toc,
+    .toc-popover {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tools {
+      transition: none;
+    }
+  }
+</style>

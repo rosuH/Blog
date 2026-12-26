@@ -1,0 +1,92 @@
+---
+// 页尾的岸：上缘是倒过来的笔刷边，页脚那一行字坐在草地上。
+import { Image } from 'astro:assets';
+import foot from '../images/sea/foot.webp';
+---
+
+<footer class="sea-foot">
+  <Image
+    class="sea-img"
+    src={foot}
+    alt=""
+    widths={[960, 1440, 2160]}
+    sizes="(max-width: 640px) 480px, max(926px, 100vw)"
+    quality={80}
+    loading="lazy"
+    decoding="async"
+  />
+  <div class="sea-edge" aria-hidden="true"></div>
+  <div class="wrap sea-foot__line">
+    <p>© 2016-{new Date().getFullYear()} ROSU</p>
+    <nav aria-label="页脚">
+      <a href="/archive/">归档</a>
+      <a href="/rss.xml">rss</a>
+      <a href="https://astro.build">Astro</a>
+    </nav>
+  </div>
+</footer>
+
+<style>
+  .sea-foot {
+    position: relative;
+    height: clamp(360px, 38vw, 560px);
+    margin-top: 2.5rem;
+    overflow: hidden;
+  }
+
+  .sea-img {
+    position: absolute;
+    inset: 8px 0 auto;
+    width: 100%;
+    height: calc(100% - 8px);
+    object-fit: cover;
+    object-position: 50% 100%;
+  }
+
+  .sea-edge {
+    position: absolute;
+    inset: -1px 0 auto;
+    height: clamp(50px, 7vw, 104px);
+    background: var(--paper);
+    transform: scaleY(-1);
+    mask: var(--sea-edge) 50% 100% / 100% 100% no-repeat;
+  }
+
+  .sea-foot__line {
+    position: absolute;
+    inset: auto 0 1.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    color: var(--ink);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  nav {
+    display: flex;
+    gap: 1.5rem;
+  }
+
+  /* 行内小字，点按区补到 44px */
+  a {
+    position: relative;
+  }
+
+  a::after {
+    content: '';
+    position: absolute;
+    inset: -0.8rem -0.6rem;
+  }
+
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.3em;
+  }
+</style>

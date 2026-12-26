@@ -1,13 +1,8 @@
 import type { CollectionEntry } from 'astro:content';
+import { firstParagraph } from './post-text';
 
 export type BlogPost = CollectionEntry<'blog'>;
 export type ArchiveGroup = readonly [year: string, posts: BlogPost[]];
-
-export interface ArchiveSummary {
-  totalPosts: number;
-  totalYears: number;
-  recentYears: string[];
-}
 
 export function getSortedPosts(posts: BlogPost[]): BlogPost[] {
   return [...posts].sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
@@ -29,29 +24,26 @@ export function getArchiveGroups(posts: BlogPost[]): ArchiveGroup[] {
   return Array.from(groups.entries());
 }
 
-export function getArchiveSummary(posts: BlogPost[], recentYearCount = 3): ArchiveSummary {
-  const groups = getArchiveGroups(posts);
-
-  return {
-    totalPosts: getSortedPosts(posts).length,
-    totalYears: groups.length,
-    recentYears: groups.slice(0, recentYearCount).map(([year]) => year),
-  };
+/** 行里的说明：作者写的摘要，没有就取正文第一段。 */
+export function getSummary(post: BlogPost): string {
+  return post.data.description || post.data.excerpt || firstParagraph(post.body);
 }
 
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** 文章页：2021.08.23 */
 export function formatFullDate(date: Date): string {
-  return date.toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+  return `${formatYearMonth(date)}.${pad(date.getDate())}`;
 }
 
+/** 首页和文末的行：2021.08 */
+export function formatYearMonth(date: Date): string {
+  return `${date.getFullYear()}.${pad(date.getMonth() + 1)}`;
+}
+
+/** 归档页，年份在小标题里：08.23 */
 export function formatMonthDay(date: Date): string {
-  return date.toLocaleDateString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-  });
+  return `${pad(date.getMonth() + 1)}.${pad(date.getDate())}`;
 }
 
 // A series is a base title plus an ordinal mark: （一）…（十）, 其一…其十, or （续） (= part 2).

@@ -1,0 +1,15 @@
+---
+interface Props {
+  items: { depth: number; slug: string; text: string }[];
+}
+
+const { items } = Astro.props;
+---
+
+<ul class="toc-list">
+  {items.map(({ depth, slug, text }) => (
+    <li>
+      <a class:list={['toc-link', { 'toc-link--sub': depth > 2 }]} href={`#${slug}`} data-heading-id={slug}>{text}</a>
+    </li>
+  ))}
+</ul>

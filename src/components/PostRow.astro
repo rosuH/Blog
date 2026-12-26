@@ -1,0 +1,32 @@
+---
+// 一行文章：日期 / 标题（可带一行说明）/ 右侧的箭头或字数。放在 <ul class="rows"> 里。
+import { pixelIcon } from '../utils/pixel-icons';
+
+interface Props {
+  href: string;
+  title: string;
+  /** 左栏显示的字：YYYY.MM、MM.DD 或年份 */
+  label: string;
+  /** 有它就把左栏输出为 <time> */
+  date?: Date;
+  desc?: string;
+  count?: string;
+  /** 最新的一行，左栏用强调色 */
+  newest?: boolean;
+  rel?: 'prev' | 'next';
+}
+
+const { href, title, label, date, desc, count, newest = false, rel } = Astro.props;
+const when = { class: newest ? 'row__date row__date--now' : 'row__date' };
+---
+
+<li>
+  <a href={href} class:list={['row', { 'row--slim': count }]} rel={rel}>
+    {date ? <time {...when} datetime={date.toISOString()}>{label}</time> : <span {...when}>{label}</span>}
+    <span class="row__text">
+      <span class="row__title">{title}</span>
+      {desc && <span class="row__desc">{desc}</span>}
+    </span>
+    {count ? <span class="row__count">{count}</span> : <Fragment set:html={pixelIcon('arrow', 'row__arrow')} />}
+  </a>
+</li>
